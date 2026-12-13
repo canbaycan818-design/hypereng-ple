@@ -1,0 +1,14 @@
+# Copyright 2026 HyperEng-PLE Authors
+# Licensed under the Apache License, Version 2.0
+
+name: hypereng-ple
+model_api: google-cloud/gemini-4-neon
+env:
+  MAX_OUTPUT_TOKENS: "32000"
+  REASONING_EFFORT: "adaptive"
+  HYPERENG_CACHE_PREFIX: "1"
+  HYPERENG_VERIFY_PASSES: "2"
+install: >-
+  uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
