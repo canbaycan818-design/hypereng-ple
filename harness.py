@@ -46,7 +46,7 @@ async def _chat_with_retry(
     reasoning_effort: str,
 ) -> Any:
     last_err: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             kwargs: dict[str, Any] = {
                 "model": model,
@@ -59,7 +59,9 @@ async def _chat_with_retry(
             return await client.chat.completions.create(**kwargs)
         except Exception as exc:
             last_err = exc
-            await asyncio.sleep(min(2 ** attempt, 8))
+            msg = str(exc).lower()
+            wait = min(15 * (attempt + 1), 60) if ("429" in msg or "rate" in msg or "quota" in msg) else min(2 ** attempt, 8)
+            await asyncio.sleep(wait)
     raise RuntimeError(f"Model call failed after retries: {last_err}")
 
 
