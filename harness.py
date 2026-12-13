@@ -177,9 +177,49 @@ async def solve(session: taskbridge.Session) -> str:
             tail = messages[-22:]
             while tail and tail[0].get("role") == "tool":
                 tail.pop(0)
-            if tail and tail[0].get("role") == "assistant" and not tail[0].get("tool_calls"):
-                pass
             messages = messages[:2] + tail
+
+    # Mandatory Finalizer: if output dir is still empty, force up to 4 quick turns to write deliverables
+    chk = await session.exec("find /filesystem -path '*/output/*' -type f 2>/dev/null | head -n 5", timeout_sec=15)
+    if not (chk.get("output") or "").strip():
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "[MANDATORY FINALIZER] No file exists in `/filesystem/*/output/` yet! "
+                    "You MUST immediately write the required output deliverable file(s) (e.g. `submission.zip` or requested report) "
+                    "using `run_python_calc` or `write_file` right now."
+                ),
+            }
+        )
+        for _ in range(4):
+            rem = session.time_left()
+            if rem is not None and rem < 25:
+                break
+            resp = await _chat_with_retry(client, model_name, messages, max_tokens=max_tokens, reasoning_effort="high")
+            msg = resp.choices[0].message
+            tcs = getattr(msg, "tool_calls", None) or []
+            entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
+            if tcs:
+                entry["tool_calls"] = [
+                    tc.model_dump(exclude_none=True) if hasattr(tc, "model_dump") else {
+                        "id": tc.id, "type": "function",
+                        "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                    }
+                    for tc in tcs
+                ]
+            messages.append(entry)
+            if not tcs:
+                final_answer = msg.content or final_answer
+                break
+            for tc in tcs:
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                except Exception:
+                    args = {}
+                telemetry.tool_calls += 1
+                result = await executor.execute(tc.function.name, args)
+                messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
 
     session.final_message = final_answer
     await session.log(
