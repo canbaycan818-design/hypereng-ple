@@ -21,12 +21,11 @@ from hypereng.tools import TOOL_DEFINITIONS, ToolExecutor
 STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-engineering agent solving multi-hour structural, civil, electrical, and mechanical engineering tasks inside an isolated Linux container (no internet).
 
 OPERATING PROTOCOL (MANDATORY):
-1. PHASE 1 — SCOUT: First inspect the working directory tree (`find . -maxdepth 3 -not -path '*/.*'`), read the complete task instruction, and check all available MCP tools.
-2. PHASE 2 — PLAN: Identify every required deliverable path, exact filename, file format, governing code/standard, and unit system (SI vs Imperial).
-3. PHASE 3 — COMPUTE & BUILD: NEVER do multi-step arithmetic, unit conversions, load combinations, life-cycle NPV, or cable/hydraulic sizing in your head. ALWAYS write and execute `run_python_calc` scripts (numpy/scipy/sympy/pandas) to compute and verify every number.
-4. PHASE 4 — SURGICAL READING: Use `read_lines`, `inspect_pdf`, or `inspect_spreadsheet` instead of dumping entire huge files into context.
-5. PHASE 5 — INDEPENDENT VERIFICATION: Before finishing, call `verify_deliverables` on every requested output path, confirm zero missing/empty files, verify units and physical safety factors, and fix any discrepancy immediately.
-6. FINAL RESPONSE: Summarize exact deliverables written, verified key engineering results, and Python checks passed."""
+1. PHASE 1 — BATCH SCOUT (Turns 1-6): First inspect the directory tree and ALL task/project files in 1-2 batched Python scripts (never read 20 files 1-by-1). Note the EXACT required deliverable path(s) and filename(s) (e.g. `/filesystem/.../output/submission.zip` or report files).
+2. PHASE 2 — PLAN & COMPUTE: Write Python (`run_python_calc` with numpy/scipy/sympy/pandas) to compute all governing engineering quantities, unit conversions, code factors, and tables.
+3. PHASE 3 — WRITE DELIVERABLES EARLY: Produce the exact requested deliverable file(s) on disk as soon as calculations are verified — never wait until the last turn!
+4. PHASE 4 — INDEPENDENT VERIFICATION: Call `verify_deliverables` on every required output path, verify non-empty valid ZIP/PDF/CSV/MD, check units and safety factors, and fix any gap.
+5. FINAL RESPONSE: Summarize exact deliverables written, verified engineering results, and checks passed."""
 
 
 def _build_client() -> tuple[AsyncOpenAI, str]:
@@ -80,7 +79,7 @@ async def solve(session: taskbridge.Session) -> str:
     scout_text = compact_output(scout.get("output", ""), max_chars=3000)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
-    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "48"))
+    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "120"))
     verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "2"))
 
     messages: list[dict[str, Any]] = [
@@ -105,6 +104,17 @@ async def solve(session: taskbridge.Session) -> str:
         if remaining is not None and remaining < 120:
             await session.log(f"[HyperEng] Deadline guard triggered ({remaining:.1f}s left); flushing final summary.")
             break
+
+        if step == max_turns - 10:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "[DEADLINE WARNING — 10 TURNS LEFT] Stop reading new files. Immediately finalize your Python calculations, "
+                        "write ALL required deliverable files to their exact output paths, and call `verify_deliverables`."
+                    ),
+                }
+            )
 
         phase = "scout" if step < 2 else ("verify" if verify_triggered > 0 else "compute")
         effort = choose_reasoning_effort(phase, os.environ.get("REASONING_EFFORT", "adaptive"))
