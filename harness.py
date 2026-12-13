@@ -169,11 +169,16 @@ async def solve(session: taskbridge.Session) -> str:
                 args = {}
             telemetry.tool_calls += 1
             result = await executor.execute(tc.function.name, args)
-            messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
+            messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
 
-        # Keep conversation compact to protect cache & context window
-        if len(messages) > 28:
-            messages = messages[:2] + messages[-22:]
+        # Keep conversation compact without ever orphaning a tool_calls/tool pair
+        if len(messages) > 32:
+            tail = messages[-22:]
+            while tail and tail[0].get("role") == "tool":
+                tail.pop(0)
+            if tail and tail[0].get("role") == "assistant" and not tail[0].get("tool_calls"):
+                pass
+            messages = messages[:2] + tail
 
     session.final_message = final_answer
     await session.log(
