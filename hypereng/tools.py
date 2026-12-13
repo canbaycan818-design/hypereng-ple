@@ -148,14 +148,27 @@ class ToolExecutor:
 
     async def discover_mcp_tools(self) -> str:
         """Discover all local MCP servers and summarize their tools concisely."""
-        servers = getattr(self.session, "mcp_servers", None) or {}
+        servers = getattr(self.session, "mcp_servers", None) or []
         if not servers:
             return "No local MCP servers exposed for this task."
+        items: list[tuple[str, str]] = []
+        if isinstance(servers, dict):
+            for name, cfg in servers.items():
+                url = cfg.get("url") if isinstance(cfg, dict) else str(cfg)
+                if url:
+                    items.append((str(name), str(url)))
+        elif isinstance(servers, list):
+            for idx, entry in enumerate(servers):
+                if isinstance(entry, dict):
+                    name = str(entry.get("name") or entry.get("id") or f"mcp_{idx}")
+                    url = str(entry.get("url") or "")
+                    if url:
+                        items.append((name, url))
+                elif isinstance(entry, str) and entry:
+                    items.append((f"mcp_{idx}", entry))
+
         lines: list[str] = []
-        for name, cfg in servers.items():
-            url = cfg.get("url") if isinstance(cfg, dict) else str(cfg)
-            if not url:
-                continue
+        for name, url in items:
             try:
                 client = taskbridge.MCPClient(self.session, url)
                 await client.initialize()
