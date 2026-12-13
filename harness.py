@@ -79,8 +79,8 @@ async def solve(session: taskbridge.Session) -> str:
     scout_text = compact_output(scout.get("output", ""), max_chars=3000)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
-    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "120"))
-    verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "2"))
+    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "40"))
+    verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "1"))
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": STABLE_SYSTEM_PREFIX},
@@ -101,17 +101,18 @@ async def solve(session: taskbridge.Session) -> str:
 
     for step in range(max_turns):
         remaining = session.time_left()
-        if remaining is not None and remaining < 120:
+        if remaining is not None and remaining < 75:
             await session.log(f"[HyperEng] Deadline guard triggered ({remaining:.1f}s left); flushing final summary.")
             break
 
-        if step == max_turns - 10:
+        if (remaining is not None and remaining < 180) or step == 14:
             messages.append(
                 {
                     "role": "user",
                     "content": (
-                        "[DEADLINE WARNING — 10 TURNS LEFT] Stop reading new files. Immediately finalize your Python calculations, "
-                        "write ALL required deliverable files to their exact output paths, and call `verify_deliverables`."
+                        "[FAST DELIVERABLE CHECKPOINT] Immediately run your Python calculation script, "
+                        "create ALL required deliverable files (e.g. `submission.zip` / reports) at their exact output paths, "
+                        "and call `verify_deliverables` before refining anything else."
                     ),
                 }
             )
