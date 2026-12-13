@@ -79,7 +79,7 @@ async def solve(session: taskbridge.Session) -> str:
     scout_text = compact_output(scout.get("output", ""), max_chars=3000)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
-    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "40"))
+    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "65"))
     verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "1"))
 
     messages: list[dict[str, Any]] = [
@@ -179,20 +179,20 @@ async def solve(session: taskbridge.Session) -> str:
                 tail.pop(0)
             messages = messages[:2] + tail
 
-    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 6 turns to write deliverables
+    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 10 turns to write deliverables
     chk = await session.exec("find /filesystem -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    "[MANDATORY FINALIZER] No real deliverable file exists in `/filesystem/*/output/` yet (only .keep). "
-                    "You MUST immediately compute your final values and write ALL required deliverable files (e.g. `submission.zip`, reports, CSVs) "
-                    "into `/filesystem/.../output/` right now using `run_python_calc` or `write_file`."
+                    "[MANDATORY FINALIZER — DO NOT READ MORE FILES] No deliverable exists in `/filesystem/*/output/` yet! "
+                    "STOP exploring. Using the engineering facts you already gathered, immediately run ONE `run_python_calc` or `write_file` "
+                    "to compute and save ALL required output files into `/filesystem/.../output/` right now."
                 ),
             }
         )
-        for _ in range(6):
+        for _ in range(10):
             rem = session.time_left()
             if rem is not None and rem < 25:
                 break

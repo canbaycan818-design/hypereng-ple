@@ -256,7 +256,7 @@ class ToolExecutor:
                 "                for c in r.findall('m:c', ns):\n"
                 "                    v = c.find('m:v', ns)\n"
                 "                    t = c.attrib.get('t', '')\n"
-                "                    val = v.text if v is not None else ''\n"
+                "                    val = v.text if v is not None else ''.join(c.itertext())\n"
                 "                    if t == 's' and val.isdigit() and int(val) < len(ss): val = ss[int(val)]\n"
                 "                    vals.append(f\"{c.attrib.get('r','')}:{val}\")\n"
                 "                if any(x.split(':',1)[1] for x in vals): print(vals)\n"
