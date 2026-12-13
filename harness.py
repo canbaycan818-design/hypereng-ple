@@ -123,7 +123,7 @@ async def solve(session: taskbridge.Session) -> str:
         assistant_entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
         if tool_calls:
             assistant_entry["tool_calls"] = [
-                {
+                tc.model_dump(exclude_none=True) if hasattr(tc, "model_dump") else {
                     "id": tc.id,
                     "type": "function",
                     "function": {"name": tc.function.name, "arguments": tc.function.arguments},
