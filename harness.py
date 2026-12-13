@@ -24,7 +24,7 @@ OPERATING PROTOCOL (MANDATORY):
 1. PHASE 1 — BATCH SCOUT (Turns 1-6): First inspect the directory tree and ALL task/project files in 1-2 batched Python scripts (never read 20 files 1-by-1). Note the EXACT required deliverable path(s) and filename(s) (e.g. `/filesystem/.../output/submission.zip` or report files).
 2. PHASE 2 — PLAN & COMPUTE: Write Python (`run_python_calc` with numpy/scipy/sympy/pandas) to compute all governing engineering quantities, unit conversions, code factors, and tables.
 3. PHASE 3 — WRITE DELIVERABLES EARLY: Produce the exact requested deliverable file(s) on disk as soon as calculations are verified — never wait until the last turn!
-4. PHASE 4 — INDEPENDENT VERIFICATION: Call `verify_deliverables` on every required output path, verify non-empty valid ZIP/PDF/CSV/MD, check units and safety factors, and fix any gap.
+4. PHASE 4 — CONTAINER COMPATIBILITY & VERIFICATION: NEVER import `pandas` or `openpyxl` in `exec_bash` (the task container lacks pandas and openpyxl triggers SIGILL); ALWAYS use `inspect_spreadsheet` and `inspect_pdf` tools. Call `verify_deliverables` on every required output path before finishing.
 5. FINAL RESPONSE: Summarize exact deliverables written, verified engineering results, and checks passed."""
 
 
@@ -179,20 +179,20 @@ async def solve(session: taskbridge.Session) -> str:
                 tail.pop(0)
             messages = messages[:2] + tail
 
-    # Mandatory Finalizer: if output dir is still empty, force up to 4 quick turns to write deliverables
-    chk = await session.exec("find /filesystem -path '*/output/*' -type f 2>/dev/null | head -n 5", timeout_sec=15)
+    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 6 turns to write deliverables
+    chk = await session.exec("find /filesystem -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    "[MANDATORY FINALIZER] No file exists in `/filesystem/*/output/` yet! "
-                    "You MUST immediately write the required output deliverable file(s) (e.g. `submission.zip` or requested report) "
-                    "using `run_python_calc` or `write_file` right now."
+                    "[MANDATORY FINALIZER] No real deliverable file exists in `/filesystem/*/output/` yet (only .keep). "
+                    "You MUST immediately compute your final values and write ALL required deliverable files (e.g. `submission.zip`, reports, CSVs) "
+                    "into `/filesystem/.../output/` right now using `run_python_calc` or `write_file`."
                 ),
             }
         )
-        for _ in range(4):
+        for _ in range(6):
             rem = session.time_left()
             if rem is not None and rem < 25:
                 break
