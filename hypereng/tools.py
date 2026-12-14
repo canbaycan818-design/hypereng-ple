@@ -301,14 +301,40 @@ class ToolExecutor:
 
         if name == "verify_deliverables":
             paths = [str(p) for p in args.get("paths", [])]
-            checks = []
-            for p in paths:
-                qp = shlex.quote(p)
-                out = await self.session.exec(
-                    f"if [ -s {qp} ]; then wc -c -l {qp}; else echo 'MISSING_OR_EMPTY: {p}'; fi",
-                    timeout_sec=20,
-                )
-                checks.append(out.get("output", "").strip())
-            return "\n".join(checks)
+            py = (
+                "import csv, io, os, zipfile\n"
+                f"for p in {paths!r}:\n"
+                "    if not os.path.exists(p) or os.path.getsize(p) == 0:\n"
+                "        print(f'FAIL MISSING_OR_EMPTY: {p}')\n"
+                "        continue\n"
+                "    sz = os.path.getsize(p)\n"
+                "    if p.endswith('.zip'):\n"
+                "        try:\n"
+                "            with zipfile.ZipFile(p) as z:\n"
+                "                bad = []\n"
+                "                for n in z.namelist():\n"
+                "                    data = z.read(n)\n"
+                "                    if n.endswith('.xlsx'):\n"
+                "                        try: zipfile.ZipFile(io.BytesIO(data)).testzip()\n"
+                "                        except Exception as e: bad.append(f'{n}: invalid xlsx ({e})')\n"
+                "                    elif n.endswith('.csv'):\n"
+                "                        rows = list(csv.reader(io.StringIO(data.decode('utf-8','replace'))))\n"
+                "                        if len(rows) < 2: bad.append(f'{n}: only {len(rows)} rows (need header + data)')\n"
+                "                    elif n.endswith('.dxf') and len(data) < 200:\n"
+                "                        bad.append(f'{n}: suspiciously small DXF ({len(data)}B)')\n"
+                "                if bad: print(f'FAIL ZIP {p} ({sz}B): ' + '; '.join(bad))\n"
+                "                else: print(f'PASS ZIP {p} ({sz}B): members={z.namelist()}')\n"
+                "        except Exception as e:\n"
+                "            print(f'FAIL CORRUPT_ZIP {p}: {e}')\n"
+                "    elif p.endswith('.xlsx'):\n"
+                "        try:\n"
+                "            zipfile.ZipFile(p).testzip()\n"
+                "            print(f'PASS XLSX {p} ({sz}B)')\n"
+                "        except Exception as e:\n"
+                "            print(f'FAIL INVALID_XLSX {p}: {e}')\n"
+                "    else:\n"
+                "        print(f'PASS FILE {p} ({sz}B)')\n"
+            )
+            return await self._dispatch("run_python_calc", {"script": py})
 
         return f"Unknown tool: {name}"

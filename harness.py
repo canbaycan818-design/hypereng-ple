@@ -23,8 +23,8 @@ STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-eng
 OPERATING PROTOCOL (MANDATORY):
 1. PHASE 1 — BATCH SCOUT (Turns 1-6): First inspect the directory tree and ALL task/project files in 1-2 batched Python scripts (never read 20 files 1-by-1). Note the EXACT required deliverable path(s) and filename(s) (e.g. `/filesystem/.../output/submission.zip` or report files).
 2. PHASE 2 — PLAN & COMPUTE: Write Python (`run_python_calc` with numpy/scipy/sympy/pandas) to compute all governing engineering quantities, unit conversions, code factors, and tables.
-3. PHASE 3 — WRITE DELIVERABLES EARLY: Produce the exact requested deliverable file(s) on disk as soon as calculations are verified — never wait until the last turn!
-4. PHASE 4 — CONTAINER COMPATIBILITY & VERIFICATION: NEVER import `pandas` or `openpyxl` in `exec_bash` (the task container lacks pandas and openpyxl triggers SIGILL); ALWAYS use `inspect_spreadsheet` and `inspect_pdf` tools. Call `verify_deliverables` on every required output path before finishing.
+3. PHASE 3 — REAL DELIVERABLE GENERATION: Use `openpyxl` (or fallback XML) to create valid `.xlsx` workbooks, `ezdxf` to create valid `.dxf` drawings with real TEXT/MTEXT entities, and Python `csv`/`zipfile` for schedules & `submission.zip`. NEVER write placeholder, empty, or stub files!
+4. PHASE 4 — STRUCTURAL & ENGINEERING VERIFICATION: Always call `verify_deliverables` on every required output path (it validates ZIP, XLSX, CSV row counts, and DXF contents) and fix any `FAIL` before finishing.
 5. FINAL RESPONSE: Summarize exact deliverables written, verified engineering results, and checks passed."""
 
 
@@ -83,7 +83,7 @@ async def solve(session: taskbridge.Session) -> str:
     scout_text = compact_output(scout.get("output", ""), max_chars=5500)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
-    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "65"))
+    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "85"))
     verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "1"))
 
     messages: list[dict[str, Any]] = [
@@ -233,6 +233,7 @@ async def solve(session: taskbridge.Session) -> str:
                 final_answer = f"Deliverables verified on disk:\n{chk2.get('output')}"
                 break
 
+    await session.exec("chmod -R a+rX /filesystem/*/output /app/output 2>/dev/null || true", timeout_sec=10)
     session.final_message = final_answer
     await session.log(
         f"[HyperEng Summary] discipline={profile.name} tool_calls={telemetry.tool_calls} "
