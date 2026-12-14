@@ -73,23 +73,31 @@ jobs:
 
       - name: Setup uv
         uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
 
-      - name: Install ple-kit and start local proxy
+      - name: Install ple-kit, harbor, and start local proxy
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
         run: |
+          uv tool install harbor==0.20.0 --with websockets
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
           git clone --depth 1 https://github.com/google-research/ple.git /tmp/ple-kit
           cd /tmp/ple-kit && uv sync
 
-          cat << 'EOF' > /tmp/ple-kit/.env.local
-          HF_TOKEN=${{ secrets.HF_TOKEN }}
-          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEYS=${{ secrets.GROQ_API_KEYS }}
-          MODEL_PROXY_URL=http://127.0.0.1:4000
-          MODEL_PROXY_KEY=ple-local-proxy-key-2026
-          EOF
+          python3 - << 'PY'
+          import os, pathlib
+          env_lines = [
+              f"HF_TOKEN={os.environ['HF_TOKEN']}",
+              f"GEMINI_API_KEY={os.environ['GEMINI_API_KEY']}",
+              f"GROQ_API_KEYS={os.environ['GROQ_API_KEYS']}",
+              "MODEL_PROXY_URL=http://127.0.0.1:4000",
+              "MODEL_PROXY_KEY=ple-local-proxy-key-2026",
+          ]
+          pathlib.Path("/tmp/ple-kit/.env.local").write_text("\n".join(env_lines) + "\n")
+          PY
 
           cat << 'PY' > /tmp/ple-kit/local_gemini_proxy.py
           from __future__ import annotations
