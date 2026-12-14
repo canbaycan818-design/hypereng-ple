@@ -265,6 +265,26 @@ async def solve(session: taskbridge.Session) -> str:
                 final_answer = f"Deliverables verified on disk:\n{chk2.get('output')}"
                 break
 
+    # Auto-package any raw deliverables in output/ into submission.zip if missing
+    await session.exec(
+        "python3 - << 'PY'\n"
+        "import glob, os, zipfile\n"
+        "for out_dir in sorted(set(glob.glob('/filesystem/**/output', recursive=True) + glob.glob('/app/**/output', recursive=True))):\n"
+        "    if not os.path.isdir(out_dir): continue\n"
+        "    zpath = os.path.join(out_dir, 'submission.zip')\n"
+        "    if os.path.exists(zpath) and os.path.getsize(zpath) > 200: continue\n"
+        "    members = []\n"
+        "    for root, _, files in os.walk(out_dir):\n"
+        "        for f in sorted(files):\n"
+        "            if f in ('.keep', 'submission.zip') or f.endswith('.py'): continue\n"
+        "            members.append(os.path.join(root, f))\n"
+        "    if members:\n"
+        "        with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:\n"
+        "            for m in members:\n"
+        "                z.write(m, os.path.relpath(m, out_dir))\n"
+        "PY",
+        timeout_sec=15,
+    )
     await session.exec("chmod -R a+rX /filesystem/*/output /app/output 2>/dev/null || true", timeout_sec=10)
     session.final_message = final_answer
     await session.log(
