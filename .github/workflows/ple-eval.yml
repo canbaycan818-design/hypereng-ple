@@ -7,60 +7,58 @@ on:
         description: "Optional comma-separated task IDs (leave empty for all 28)"
         required: false
         default: ""
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ple-eval.yml"
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        env:
+          INPUT_TASKS: ${{ github.event.inputs.tasks }}
+        run: |
+          python3 - << 'PY'
+          import json, os
+          raw = os.environ.get("INPUT_TASKS", "").strip()
+          if raw:
+              tasks = [t.strip() for t in raw.split(",") if t.strip()]
+              include = [{"shard": f"t{i+1:02d}-{t[:18]}", "tasks": t} for i, t in enumerate(tasks)]
+          else:
+              include = [
+                  {"shard": "s01", "tasks": "data-hall-mep-routing,data-hall-mep-routing-offset"},
+                  {"shard": "s02", "tasks": "fire-test-validation-memo,fire-solve-convergence"},
+                  {"shard": "s03", "tasks": "eor-review-corrections,foundation-strategy"},
+                  {"shard": "s04", "tasks": "landscape-sheet-revision,data-center-site-model"},
+                  {"shard": "s05", "tasks": "engineers-estimate-check,footing-settlement-verification"},
+                  {"shard": "s06", "tasks": "solar-supplemental-review,solar-witness-test-package"},
+                  {"shard": "s07", "tasks": "frame-extension-method,les-mesh-resolution"},
+                  {"shard": "s08", "tasks": "mv-conveyance-study,data-hall-device-takeoff"},
+                  {"shard": "s09", "tasks": "division-26-specifications"},
+                  {"shard": "s10", "tasks": "heat-rejection-life-cycle-cost"},
+                  {"shard": "s11", "tasks": "cooling-water-flush-plan"},
+                  {"shard": "s12", "tasks": "wind-diaphragm-shear"},
+                  {"shard": "s13", "tasks": "seismic-diaphragm-shear"},
+                  {"shard": "s14", "tasks": "roof-deck-design"},
+                  {"shard": "s15", "tasks": "fill-compaction-acceptance"},
+                  {"shard": "s16", "tasks": "shoring-design-verification"},
+                  {"shard": "s17", "tasks": "emergency-spillway-check"},
+                  {"shard": "s18", "tasks": "pre-application-capacity-response"},
+                  {"shard": "s19", "tasks": "permission-to-operate-memo"},
+                  {"shard": "s20", "tasks": "backfeed-energization-reply"},
+              ]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps({"include": include}) + "\n")
+          PY
+
   eval:
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 10
-      matrix:
-        include:
-          - shard: "s01"
-            tasks: "data-hall-mep-routing,data-hall-mep-routing-offset"
-          - shard: "s02"
-            tasks: "fire-test-validation-memo,fire-solve-convergence"
-          - shard: "s03"
-            tasks: "eor-review-corrections,foundation-strategy"
-          - shard: "s04"
-            tasks: "landscape-sheet-revision,data-center-site-model"
-          - shard: "s05"
-            tasks: "engineers-estimate-check,footing-settlement-verification"
-          - shard: "s06"
-            tasks: "solar-supplemental-review,solar-witness-test-package"
-          - shard: "s07"
-            tasks: "frame-extension-method,les-mesh-resolution"
-          - shard: "s08"
-            tasks: "mv-conveyance-study,data-hall-device-takeoff"
-          - shard: "s09"
-            tasks: "division-26-specifications"
-          - shard: "s10"
-            tasks: "heat-rejection-life-cycle-cost"
-          - shard: "s11"
-            tasks: "cooling-water-flush-plan"
-          - shard: "s12"
-            tasks: "wind-diaphragm-shear"
-          - shard: "s13"
-            tasks: "seismic-diaphragm-shear"
-          - shard: "s14"
-            tasks: "roof-deck-design"
-          - shard: "s15"
-            tasks: "fill-compaction-acceptance"
-          - shard: "s16"
-            tasks: "shoring-design-verification"
-          - shard: "s17"
-            tasks: "emergency-spillway-check"
-          - shard: "s18"
-            tasks: "pre-application-capacity-response"
-          - shard: "s19"
-            tasks: "permission-to-operate-memo"
-          - shard: "s20"
-            tasks: "backfeed-energization-reply"
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
 
     steps:
       - name: Free disk space for large PLE Docker images
@@ -237,7 +235,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          TASKS="${{ github.event.inputs.tasks || matrix.tasks }}"
+          TASKS="${{ matrix.tasks }}"
           cd /tmp/ple-kit
           uv run python eval/run.py "$GITHUB_WORKSPACE" \
             --env-file /tmp/ple-kit/.env.local \
