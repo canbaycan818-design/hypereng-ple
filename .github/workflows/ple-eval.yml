@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 3
       matrix:
         include:
           - shard: "s01"
@@ -80,6 +80,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
         run: |
           uv tool install harbor==0.20.0 --with websockets
@@ -92,6 +93,7 @@ jobs:
           env_lines = [
               f"HF_TOKEN={os.environ['HF_TOKEN']}",
               f"GEMINI_API_KEY={os.environ['GEMINI_API_KEY']}",
+              f"GEMINI_API_KEYS={os.environ.get('GEMINI_API_KEYS', '')}",
               f"GROQ_API_KEYS={os.environ['GROQ_API_KEYS']}",
               "MODEL_PROXY_URL=http://127.0.0.1:4000",
               "MODEL_PROXY_KEY=ple-local-proxy-key-2026",
@@ -106,7 +108,9 @@ jobs:
           import httpx, uvicorn
 
           app = FastAPI()
-          GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+          _gem_raw = os.environ.get("GEMINI_API_KEYS") or os.environ["GEMINI_API_KEY"]
+          GEMINI_KEYS = [k.strip() for k in _gem_raw.split(",") if k.strip()]
+          _gem_cycle = itertools.cycle(GEMINI_KEYS)
           _groq_raw = os.environ.get("GROQ_API_KEYS") or os.environ.get("GROQ_API_KEY", "")
           GROQ_KEYS = [k.strip() for k in _groq_raw.split(",") if k.strip()]
           _groq_cycle = itertools.cycle(GROQ_KEYS) if GROQ_KEYS else None
@@ -118,13 +122,13 @@ jobs:
               "gemini-4-hydrogen": "gemini-flash-lite-latest",
               "gemini-4-carbon": "gemini-pro-latest",
               "gemini-4-argon": "gemini-pro-latest",
-              "gemini-3.8-flash": "gemini-3-flash-preview",
+              "gemini-3.8-flash": "gemini-flash-lite-latest",
               "gemini-3.1-pro-preview": "gemini-pro-latest",
-              "claude-opus-5-5": "gemini-pro-latest",
-              "claude-opus-5-5-judge": "gemini-3-flash-preview",
+              "claude-opus-5-5": "gemini-flash-lite-latest",
+              "claude-opus-5-5-judge": "gemini-flash-lite-latest",
               "gpt-oss-120b": "openai/gpt-oss-120b",
           }
-          FALLBACK_CHAIN = ["gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.0-flash", "gemini-3-flash-preview"]
+          FALLBACK_CHAIN = ["gemini-flash-lite-latest", "gemini-3-flash-preview", "gemini-flash-latest"]
 
           @app.get("/v1/models")
           @app.get("/models")
@@ -175,7 +179,7 @@ jobs:
                   else:
                       resp = await client.request(
                           request.method, f"{TARGET_BASE}/{clean_path}",
-                          headers={"Authorization": f"Bearer {GEMINI_API_KEY}", "Content-Type": "application/json"},
+                          headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
                           content=body_bytes,
                       )
                       if resp.status_code < 400:
@@ -187,7 +191,7 @@ jobs:
                           payload["model"] = alt
                           alt_resp = await client.request(
                               request.method, f"{TARGET_BASE}/{clean_path}",
-                              headers={"Authorization": f"Bearer {GEMINI_API_KEY}", "Content-Type": "application/json"},
+                              headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
                               content=json.dumps(payload).encode("utf-8"),
                           )
                           if alt_resp.status_code < 400:
