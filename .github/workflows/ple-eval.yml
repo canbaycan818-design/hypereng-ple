@@ -195,7 +195,7 @@ jobs:
                           resp = alt_resp
                       if GROQ_KEYS and len(body_bytes) < 28000:
                           g_payload = dict(payload)
-                          g_payload["model"] = "llama-3.3-70b-versatile"
+                          g_payload["model"] = "openai/gpt-oss-120b"
                           if isinstance(g_payload.get("max_tokens"), int) and g_payload["max_tokens"] > 8192:
                               g_payload["max_tokens"] = 8192
                           g_bytes = json.dumps(g_payload).encode("utf-8")
@@ -208,7 +208,8 @@ jobs:
                               )
                               if g_resp.status_code < 400:
                                   return Response(content=g_resp.content, status_code=g_resp.status_code, media_type=g_resp.headers.get("content-type"))
-                              resp = g_resp
+                              if g_resp.status_code not in (429, 413, 503):
+                                  break
               if resp.status_code >= 400:
                   print(f"[PROXY {resp.status_code}] {resp.text[:300]}", flush=True)
               return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
