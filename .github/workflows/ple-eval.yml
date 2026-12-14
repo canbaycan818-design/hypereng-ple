@@ -1,0 +1,221 @@
+name: PLE 28-Task Parallel Eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Optional comma-separated task IDs (leave empty for all 28)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ple-eval.yml"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include:
+          - shard: "s01"
+            tasks: "data-hall-mep-routing,data-hall-mep-routing-offset"
+          - shard: "s02"
+            tasks: "fire-test-validation-memo,fire-solve-convergence"
+          - shard: "s03"
+            tasks: "eor-review-corrections,foundation-strategy"
+          - shard: "s04"
+            tasks: "landscape-sheet-revision,data-center-site-model"
+          - shard: "s05"
+            tasks: "engineers-estimate-check,footing-settlement-verification"
+          - shard: "s06"
+            tasks: "solar-supplemental-review,solar-witness-test-package"
+          - shard: "s07"
+            tasks: "frame-extension-method,les-mesh-resolution"
+          - shard: "s08"
+            tasks: "mv-conveyance-study,data-hall-device-takeoff"
+          - shard: "s09"
+            tasks: "division-26-specifications"
+          - shard: "s10"
+            tasks: "heat-rejection-life-cycle-cost"
+          - shard: "s11"
+            tasks: "cooling-water-flush-plan"
+          - shard: "s12"
+            tasks: "wind-diaphragm-shear"
+          - shard: "s13"
+            tasks: "seismic-diaphragm-shear"
+          - shard: "s14"
+            tasks: "roof-deck-design"
+          - shard: "s15"
+            tasks: "fill-compaction-acceptance"
+          - shard: "s16"
+            tasks: "shoring-design-verification"
+          - shard: "s17"
+            tasks: "emergency-spillway-check"
+          - shard: "s18"
+            tasks: "pre-application-capacity-response"
+          - shard: "s19"
+            tasks: "permission-to-operate-memo"
+          - shard: "s20"
+            tasks: "backfeed-energization-reply"
+
+    steps:
+      - name: Free disk space for large PLE Docker images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Checkout hypereng-ple
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install ple-kit and start local proxy
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+        run: |
+          git clone --depth 1 https://github.com/google-research/ple.git /tmp/ple-kit
+          cd /tmp/ple-kit && uv sync
+
+          cat << 'EOF' > /tmp/ple-kit/.env.local
+          HF_TOKEN=${{ secrets.HF_TOKEN }}
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEYS=${{ secrets.GROQ_API_KEYS }}
+          MODEL_PROXY_URL=http://127.0.0.1:4000
+          MODEL_PROXY_KEY=ple-local-proxy-key-2026
+          EOF
+
+          cat << 'PY' > /tmp/ple-kit/local_gemini_proxy.py
+          from __future__ import annotations
+          import itertools, json, os
+          from fastapi import FastAPI, Request, Response
+          import httpx, uvicorn
+
+          app = FastAPI()
+          GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+          _groq_raw = os.environ.get("GROQ_API_KEYS") or os.environ.get("GROQ_API_KEY", "")
+          GROQ_KEYS = [k.strip() for k in _groq_raw.split(",") if k.strip()]
+          _groq_cycle = itertools.cycle(GROQ_KEYS) if GROQ_KEYS else None
+          TARGET_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+          GROQ_BASE = "https://api.groq.com/openai/v1"
+          MODEL_MAP = {
+              "gemma-4-26b": "gemma-4-26b-a4b-it",
+              "gemini-4-neon": "gemini-flash-lite-latest",
+              "gemini-4-hydrogen": "gemini-flash-lite-latest",
+              "gemini-4-carbon": "gemini-pro-latest",
+              "gemini-4-argon": "gemini-pro-latest",
+              "gemini-3.8-flash": "gemini-3-flash-preview",
+              "gemini-3.1-pro-preview": "gemini-pro-latest",
+              "claude-opus-5-5": "gemini-pro-latest",
+              "claude-opus-5-5-judge": "gemini-3-flash-preview",
+              "gpt-oss-120b": "openai/gpt-oss-120b",
+          }
+          FALLBACK_CHAIN = ["gemini-flash-lite-latest", "gemini-3-flash-preview", "gemini-flash-latest"]
+
+          @app.get("/v1/models")
+          @app.get("/models")
+          async def list_models() -> dict:
+              return {"object": "list", "data": [{"id": k, "object": "model"} for k in MODEL_MAP]}
+
+          @app.api_route("/{path:path}", methods=["GET", "POST", "OPTIONS"])
+          async def proxy(path: str, request: Request) -> Response:
+              body_bytes = await request.body()
+              payload = None
+              use_groq = False
+              if request.method == "POST" and body_bytes:
+                  try:
+                      parsed = json.loads(body_bytes.decode("utf-8"))
+                      if isinstance(parsed, dict) and "model" in parsed:
+                          payload = parsed
+                          m = str(payload["model"]).replace("google-cloud/", "")
+                          mapped = MODEL_MAP.get(m, m)
+                          payload["model"] = mapped
+                          payload.pop("reasoning_effort", None)
+                          if mapped.startswith("openai/") and GROQ_KEYS and len(body_bytes) < 22000:
+                              use_groq = True
+                          elif mapped.startswith("openai/"):
+                              payload["model"] = "gemini-flash-lite-latest"
+                          if isinstance(payload.get("messages"), list):
+                              for msg in payload["messages"]:
+                                  if msg.get("role") == "assistant" and msg.get("tool_calls") and msg.get("content") == "":
+                                      msg["content"] = None
+                          body_bytes = json.dumps(payload).encode("utf-8")
+                  except Exception:
+                      pass
+              clean_path = path.lstrip("/")
+              if clean_path.startswith("v1/"):
+                  clean_path = clean_path[3:]
+              async with httpx.AsyncClient(timeout=300.0) as client:
+                  if use_groq:
+                      for _ in range(len(GROQ_KEYS)):
+                          gkey = next(_groq_cycle)
+                          resp = await client.request(
+                              request.method, f"{GROQ_BASE}/{clean_path}",
+                              headers={"Authorization": f"Bearer {gkey}", "Content-Type": "application/json"},
+                              content=body_bytes,
+                          )
+                          if resp.status_code < 400:
+                              return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+                          if resp.status_code not in (429, 413, 503):
+                              break
+                  else:
+                      resp = await client.request(
+                          request.method, f"{TARGET_BASE}/{clean_path}",
+                          headers={"Authorization": f"Bearer {GEMINI_API_KEY}", "Content-Type": "application/json"},
+                          content=body_bytes,
+                      )
+                      if resp.status_code < 400:
+                          return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+                  if resp.status_code in (429, 503, 413) and payload is not None:
+                      for alt in FALLBACK_CHAIN:
+                          if alt == payload.get("model"):
+                              continue
+                          payload["model"] = alt
+                          alt_resp = await client.request(
+                              request.method, f"{TARGET_BASE}/{clean_path}",
+                              headers={"Authorization": f"Bearer {GEMINI_API_KEY}", "Content-Type": "application/json"},
+                              content=json.dumps(payload).encode("utf-8"),
+                          )
+                          if alt_resp.status_code < 400:
+                              return Response(content=alt_resp.content, status_code=alt_resp.status_code, media_type=alt_resp.headers.get("content-type"))
+                          resp = alt_resp
+              if resp.status_code >= 400:
+                  print(f"[PROXY {resp.status_code}] {resp.text[:300]}", flush=True)
+              return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+
+          if __name__ == "__main__":
+              uvicorn.run(app, host="0.0.0.0", port=4000, log_level="warning")
+          PY
+
+          nohup uv run --directory /tmp/ple-kit --with fastapi --with uvicorn --with httpx python3 /tmp/ple-kit/local_gemini_proxy.py >/tmp/proxy.log 2>&1 &
+          sleep 3
+          curl -fsS http://127.0.0.1:4000/v1/models
+
+      - name: Run shard evaluation
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          TASKS="${{ github.event.inputs.tasks || matrix.tasks }}"
+          cd /tmp/ple-kit
+          uv run python eval/run.py "$GITHUB_WORKSPACE" \
+            --env-file /tmp/ple-kit/.env.local \
+            --tasks "$TASKS" \
+            --trials 1 \
+            --out /tmp/ple-run || true
+          mkdir -p "$GITHUB_WORKSPACE/eval_out/${{ matrix.shard }}"
+          cp -r /tmp/ple-run/results.json "$GITHUB_WORKSPACE/eval_out/${{ matrix.shard }}/" 2>/dev/null || true
+          cp -r "$GITHUB_WORKSPACE/artifacts" "$GITHUB_WORKSPACE/eval_out/${{ matrix.shard }}/artifacts" 2>/dev/null || true
+
+      - name: Upload shard artifacts and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ple-${{ matrix.shard }}
+          path: ${{ github.workspace }}/eval_out/${{ matrix.shard }}
+          retention-days: 14
