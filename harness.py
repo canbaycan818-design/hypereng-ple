@@ -74,9 +74,13 @@ async def solve(session: taskbridge.Session) -> str:
     guidance = build_discipline_guidance(profile)
     mcp_summary = await executor.discover_mcp_tools()
 
-    # Initial workspace scout (zero extra LLM turn needed)
-    scout = await session.exec("ls -la && find . -maxdepth 3 -not -path '*/.*' | head -n 120", timeout_sec=30)
-    scout_text = compact_output(scout.get("output", ""), max_chars=3000)
+    # Initial workspace scout + task.md extraction (saves 5-10 turns)
+    scout = await session.exec(
+        "ls -la && find . /filesystem -maxdepth 3 -not -path '*/.*' 2>/dev/null | head -n 120; "
+        "find /filesystem -maxdepth 3 -name 'task.md' -exec head -c 5000 {} + 2>/dev/null || true",
+        timeout_sec=30,
+    )
+    scout_text = compact_output(scout.get("output", ""), max_chars=5500)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
     max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "65"))
@@ -179,22 +183,22 @@ async def solve(session: taskbridge.Session) -> str:
                 tail.pop(0)
             messages = messages[:2] + tail
 
-    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 10 turns to write deliverables
-    chk = await session.exec("find /filesystem -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
+    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
                 "role": "user",
                 "content": (
-                    "[MANDATORY FINALIZER — DO NOT READ MORE FILES] No deliverable exists in `/filesystem/*/output/` yet! "
-                    "STOP exploring. Using the engineering facts you already gathered, immediately run ONE `run_python_calc` or `write_file` "
-                    "to compute and save ALL required output files into `/filesystem/.../output/` right now."
+                    "[MANDATORY FINALIZER — DO NOT READ MORE FILES] No deliverable exists in `output/` yet! "
+                    "STOP exploring immediately. Using the engineering facts you already gathered, run ONE `run_python_calc` "
+                    "to compute and save ALL required output files (e.g. `submission.zip`, reports, CSVs) into the exact `output/` path right now."
                 ),
             }
         )
-        for _ in range(10):
+        for _ in range(12):
             rem = session.time_left()
-            if rem is not None and rem < 25:
+            if rem is not None and rem < 30:
                 break
             resp = await _chat_with_retry(client, model_name, messages, max_tokens=max_tokens, reasoning_effort="high")
             msg = resp.choices[0].message
@@ -211,7 +215,11 @@ async def solve(session: taskbridge.Session) -> str:
             messages.append(entry)
             if not tcs:
                 final_answer = msg.content or final_answer
-                break
+                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+                if (chk2.get("output") or "").strip():
+                    break
+                messages.append({"role": "user", "content": "Output folder is STILL empty! Call `run_python_calc` or `write_file` NOW to create the deliverable file."})
+                continue
             for tc in tcs:
                 try:
                     args = json.loads(tc.function.arguments or "{}")
@@ -220,6 +228,10 @@ async def solve(session: taskbridge.Session) -> str:
                 telemetry.tool_calls += 1
                 result = await executor.execute(tc.function.name, args)
                 messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
+            chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+            if (chk2.get("output") or "").strip():
+                final_answer = f"Deliverables verified on disk:\n{chk2.get('output')}"
+                break
 
     session.final_message = final_answer
     await session.log(

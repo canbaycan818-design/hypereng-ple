@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0
 
 name: hypereng-ple
-model_api: google-cloud/gemini-4-neon
+model_api: google-cloud/gemini-3.8-flash
 env:
   MAX_OUTPUT_TOKENS: "32000"
   REASONING_EFFORT: "adaptive"
