@@ -79,13 +79,34 @@ async def solve(session: taskbridge.Session) -> str:
     guidance = build_discipline_guidance(profile)
     mcp_summary = await executor.discover_mcp_tools()
 
-    # Initial workspace scout + task.md extraction (saves 5-10 turns)
+    # Initial workspace scout + file/schema preview (saves 15-25 turns)
     scout = await session.exec(
-        "ls -la && find . /filesystem -maxdepth 3 -not -path '*/.*' 2>/dev/null | head -n 120; "
-        "find /filesystem -maxdepth 3 -name 'task.md' -exec head -c 5000 {} + 2>/dev/null || true",
+        "python3 - << 'PY'\n"
+        "import os, glob, csv\n"
+        "print('=== OUTPUT DIRS ===')\n"
+        "for p in sorted(glob.glob('/filesystem/**/output', recursive=True)):\n"
+        "    print('OUTPUT_DIR:', p)\n"
+        "print('=== FILES ===')\n"
+        "for root, dirs, files in os.walk('/filesystem'):\n"
+        "    dirs[:] = [d for d in sorted(dirs) if not d.startswith('.')]\n"
+        "    for f in sorted(files):\n"
+        "        if f.startswith('.'): continue\n"
+        "        fp = os.path.join(root, f)\n"
+        "        sz = os.path.getsize(fp)\n"
+        "        print(f'{sz:>9} {fp}')\n"
+        "for p in sorted(glob.glob('/filesystem/**/task.md', recursive=True)) + sorted(glob.glob('/filesystem/**/README*', recursive=True)):\n"
+        "    print(f'=== {p} ===')\n"
+        "    print(open(p, errors='replace').read(4000))\n"
+        "for p in sorted(glob.glob('/filesystem/**/*.csv', recursive=True)):\n"
+        "    if '/output/' in p: continue\n"
+        "    print(f'=== CSV {p} ===')\n"
+        "    lines = open(p, errors='replace').read().splitlines()\n"
+        "    print(f'rows={len(lines)}')\n"
+        "    for ln in lines[:8]: print(ln[:200])\n"
+        "PY",
         timeout_sec=30,
     )
-    scout_text = compact_output(scout.get("output", ""), max_chars=5500)
+    scout_text = compact_output(scout.get("output", ""), max_chars=12000)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
     max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "85"))
@@ -187,9 +208,9 @@ async def solve(session: taskbridge.Session) -> str:
             result = await executor.execute(tc.function.name, args)
             messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
 
-        # Keep conversation compact without ever orphaning a tool_calls/tool pair
-        if len(messages) > 32:
-            tail = messages[-22:]
+        # Keep conversation compact without erasing early findings or breaking prompt cache
+        if len(messages) > 96:
+            tail = messages[-64:]
             while tail and tail[0].get("role") == "tool":
                 tail.pop(0)
             messages = messages[:2] + tail
