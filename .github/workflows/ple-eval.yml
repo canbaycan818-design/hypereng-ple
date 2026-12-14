@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 10
       matrix:
         include:
           - shard: "s01"
@@ -122,13 +122,13 @@ jobs:
               "gemini-4-hydrogen": "gemini-flash-lite-latest",
               "gemini-4-carbon": "gemini-pro-latest",
               "gemini-4-argon": "gemini-pro-latest",
-              "gemini-3.8-flash": "gemini-flash-lite-latest",
+              "gemini-3.8-flash": "gemini-3-flash-preview",
               "gemini-3.1-pro-preview": "gemini-pro-latest",
-              "claude-opus-5-5": "gemini-flash-lite-latest",
-              "claude-opus-5-5-judge": "gemini-flash-lite-latest",
+              "claude-opus-5-5": "gemini-3-flash-preview",
+              "claude-opus-5-5-judge": "gemini-3-flash-preview",
               "gpt-oss-120b": "openai/gpt-oss-120b",
           }
-          FALLBACK_CHAIN = ["gemini-flash-lite-latest"]
+          FALLBACK_CHAIN = ["gemini-3-flash-preview", "gemini-flash-lite-latest"]
 
           @app.get("/v1/models")
           @app.get("/models")
@@ -177,26 +177,33 @@ jobs:
                           if resp.status_code not in (429, 413, 503):
                               break
                   else:
-                      resp = await client.request(
-                          request.method, f"{TARGET_BASE}/{clean_path}",
-                          headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
-                          content=body_bytes,
-                      )
-                      if resp.status_code < 400:
-                          return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+                      for _ in range(len(GEMINI_KEYS)):
+                          resp = await client.request(
+                              request.method, f"{TARGET_BASE}/{clean_path}",
+                              headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
+                              content=body_bytes,
+                          )
+                          if resp.status_code < 400:
+                              return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+                          if resp.status_code not in (429, 503):
+                              break
                   if resp.status_code in (429, 503, 413) and payload is not None:
                       for alt in FALLBACK_CHAIN:
                           if alt == payload.get("model"):
                               continue
                           payload["model"] = alt
-                          alt_resp = await client.request(
-                              request.method, f"{TARGET_BASE}/{clean_path}",
-                              headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
-                              content=json.dumps(payload).encode("utf-8"),
-                          )
-                          if alt_resp.status_code < 400:
-                              return Response(content=alt_resp.content, status_code=alt_resp.status_code, media_type=alt_resp.headers.get("content-type"))
-                          resp = alt_resp
+                          alt_bytes = json.dumps(payload).encode("utf-8")
+                          for _ in range(len(GEMINI_KEYS)):
+                              alt_resp = await client.request(
+                                  request.method, f"{TARGET_BASE}/{clean_path}",
+                                  headers={"Authorization": f"Bearer {next(_gem_cycle)}", "Content-Type": "application/json"},
+                                  content=alt_bytes,
+                              )
+                              if alt_resp.status_code < 400:
+                                  return Response(content=alt_resp.content, status_code=alt_resp.status_code, media_type=alt_resp.headers.get("content-type"))
+                              resp = alt_resp
+                              if alt_resp.status_code not in (429, 503):
+                                  break
                       if GROQ_KEYS and len(body_bytes) < 28000:
                           g_payload = dict(payload)
                           g_payload["model"] = "openai/gpt-oss-120b"
