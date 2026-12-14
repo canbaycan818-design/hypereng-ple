@@ -22,7 +22,7 @@ STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-eng
 
 OPERATING PROTOCOL (MANDATORY):
 1. PHASE 1 — BATCH SCOUT (Turns 1-4): Inspect the directory tree and ALL task/project input files (PDF, CSV, XLSX, DXF, IFC, JSON, MD) in 1-2 batched Python scripts. Extract the EXACT required deliverable path(s), filenames, column schemas, and the COMPLETE list of ALL project items/circuits/equipment/members.
-2. PHASE 2 — COMPLETE PYTHON COMPUTATION: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. NEVER invent toy 1-row examples or skip items!
+2. PHASE 2 — COMPLETE PYTHON COMPUTATION: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf/PIL/cv2/pytesseract) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. For `.png`/`.jpg`/drawing inputs, inspect them via Python (`PIL`, `cv2`, `pytesseract`, `numpy`) and/or available MCP tools — NEVER refuse or claim you lack image-processing capabilities! NEVER invent toy 1-row examples or skip items!
 3. PHASE 3 — FULL DELIVERABLE GENERATION:
    - `.xlsx` workbooks (`calc_book.xlsx`, `constraint_register.xlsx`, etc.): use `openpyxl` with ALL computed rows, formulas/values, and if a constraint/compliance register is requested, include ALL hard & soft governing code/spec constraints (typically 20-40+ detailed rows with ID, clause, target, actual, pass/fail).
    - `.csv` schedules: include ALL project rows (every feeder, circuit, member, equipment tag from inputs — NEVER just 1 sample row!).
@@ -208,9 +208,9 @@ async def solve(session: taskbridge.Session) -> str:
             result = await executor.execute(tc.function.name, args)
             messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
 
-        # Keep conversation compact without erasing early findings or breaking prompt cache
-        if len(messages) > 96:
-            tail = messages[-64:]
+        # Keep conversation compact to stay within free-tier TPM limits without orphaning tool pairs
+        if len(messages) > 44:
+            tail = messages[-28:]
             while tail and tail[0].get("role") == "tool":
                 tail.pop(0)
             messages = messages[:2] + tail
