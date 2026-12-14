@@ -21,11 +21,16 @@ from hypereng.tools import TOOL_DEFINITIONS, ToolExecutor
 STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-engineering agent solving multi-hour structural, civil, electrical, and mechanical engineering tasks inside an isolated Linux container (no internet).
 
 OPERATING PROTOCOL (MANDATORY):
-1. PHASE 1 — BATCH SCOUT (Turns 1-6): First inspect the directory tree and ALL task/project files in 1-2 batched Python scripts (never read 20 files 1-by-1). Note the EXACT required deliverable path(s) and filename(s) (e.g. `/filesystem/.../output/submission.zip` or report files).
-2. PHASE 2 — PLAN & COMPUTE: Write Python (`run_python_calc` with numpy/scipy/sympy/pandas) to compute all governing engineering quantities, unit conversions, code factors, and tables.
-3. PHASE 3 — REAL DELIVERABLE GENERATION: Use `openpyxl` (or fallback XML) to create valid `.xlsx` workbooks, `ezdxf` to create valid `.dxf` drawings with real TEXT/MTEXT entities, and Python `csv`/`zipfile` for schedules & `submission.zip`. NEVER write placeholder, empty, or stub files!
-4. PHASE 4 — STRUCTURAL & ENGINEERING VERIFICATION: Always call `verify_deliverables` on every required output path (it validates ZIP, XLSX, CSV row counts, and DXF contents) and fix any `FAIL` before finishing.
-5. FINAL RESPONSE: Summarize exact deliverables written, verified engineering results, and checks passed."""
+1. PHASE 1 — BATCH SCOUT (Turns 1-4): Inspect the directory tree and ALL task/project input files (PDF, CSV, XLSX, DXF, IFC, JSON, MD) in 1-2 batched Python scripts. Extract the EXACT required deliverable path(s), filenames, column schemas, and the COMPLETE list of ALL project items/circuits/equipment/members.
+2. PHASE 2 — COMPLETE PYTHON COMPUTATION: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. NEVER invent toy 1-row examples or skip items!
+3. PHASE 3 — FULL DELIVERABLE GENERATION:
+   - `.xlsx` workbooks (`calc_book.xlsx`, `constraint_register.xlsx`, etc.): use `openpyxl` with ALL computed rows, formulas/values, and if a constraint/compliance register is requested, include ALL hard & soft governing code/spec constraints (typically 20-40+ detailed rows with ID, clause, target, actual, pass/fail).
+   - `.csv` schedules: include ALL project rows (every feeder, circuit, member, equipment tag from inputs — NEVER just 1 sample row!).
+   - `.dxf` drawings: use `ezdxf` to draw real scaled layers, geometry, schedule tables, and title blocks (>1 KB; NEVER write tiny stub DXFs).
+   - `.md` reports (`design_basis.md`, etc.): write complete, well-structured engineering basis with exact code editions, assumptions, sources, and summary tables (never truncated JSON).
+   - Package `submission.zip` cleanly if requested.
+4. PHASE 4 — VERIFICATION: Always call `verify_deliverables` on every required output path and fix ANY `FAIL` before finishing.
+5. FINAL RESPONSE: Summarize exact deliverables written, item counts, verified engineering results, and checks passed."""
 
 
 def _build_client() -> tuple[AsyncOpenAI, str]:
@@ -102,6 +107,8 @@ async def solve(session: taskbridge.Session) -> str:
 
     final_answer = "Task completed."
     verify_triggered = 0
+    checkpoint_sent = False
+    deadline_checkpoint_sent = False
 
     for step in range(max_turns):
         remaining = session.time_left()
@@ -109,13 +116,17 @@ async def solve(session: taskbridge.Session) -> str:
             await session.log(f"[HyperEng] Deadline guard triggered ({remaining:.1f}s left); flushing final summary.")
             break
 
-        if (remaining is not None and remaining < 180) or step == 14:
+        if (not deadline_checkpoint_sent and remaining is not None and remaining < 180) or (not checkpoint_sent and step == 14):
+            if remaining is not None and remaining < 180:
+                deadline_checkpoint_sent = True
+            else:
+                checkpoint_sent = True
             messages.append(
                 {
                     "role": "user",
                     "content": (
-                        "[FAST DELIVERABLE CHECKPOINT] Immediately run your Python calculation script, "
-                        "create ALL required deliverable files (e.g. `submission.zip` / reports) at their exact output paths, "
+                        "[FAST DELIVERABLE CHECKPOINT] Immediately run your Python calculation script covering 100% of input items, "
+                        "create ALL required deliverable files at their exact output paths, "
                         "and call `verify_deliverables` before refining anything else."
                     ),
                 }
