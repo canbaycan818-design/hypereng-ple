@@ -1,0 +1,5 @@
+Deliverables verified on disk:
+/filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/wind_diagram_register.json
+/filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip
+/filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/wind_diagram_shear.csv
+/filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/summary_report.txt

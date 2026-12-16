@@ -26,7 +26,12 @@ OPERATING PROTOCOL (MANDATORY):
 3. PHASE 3 — FULL DELIVERABLE GENERATION:
    - `.xlsx` workbooks (`calc_book.xlsx`, `constraint_register.xlsx`, etc.): use `openpyxl` with ALL computed rows, formulas/values, and if a constraint/compliance register is requested, include ALL hard & soft governing code/spec constraints (typically 20-40+ detailed rows with ID, clause, target, actual, pass/fail).
    - `.csv` schedules: include ALL project rows (every feeder, circuit, member, equipment tag from inputs — NEVER just 1 sample row!).
-   - `.dxf` drawings: use `ezdxf` to draw real scaled layers, geometry, schedule tables, and title blocks (>1 KB; NEVER write tiny stub DXFs).
+   - `.dxf` drawings: use `ezdxf` (`doc.saveas(path)` — lowercase `saveas`, never `saveAs`) to draw real scaled layers, geometry, schedule tables, and title blocks (>1 KB; NEVER write tiny stub DXFs).
+   - `.docx` specifications: when guide/template `.docx` files exist in inputs, ALWAYS copy and edit them in-place (`python-docx`) preserving full section structure and boilerplate — NEVER write short `.docx` files from scratch.
+   - `.ifc` / BIM models: build valid IFC4 `IfcExtrudedAreaSolid` (`IfcRectangleProfileDef` + `IfcAxis2Placement3D` + `IfcDirection((0.0,0.0,1.0))`), verify tessellation via `ifcopenshell.geom.create_shape` on every product, and if `solution.py` exists, update `solution.py` itself to produce the valid IFC4 model.
+   - JSON & registers: match exact required JSON schemas/keys from inputs/prompt, and populate ALL required register rows/IDs (e.g. `R01`..`R41`).
+   - Exact `output/` path: verify the exact `output/` directory inside `/filesystem/<task>/output` or `/app/.../output` from the task prompt/tree before writing (never default blindly to `/filesystem/output/`).
+   - Write initial deliverables into `output/` by step 35 rather than spending all turns only reading files.
    - `.md` reports (`design_basis.md`, etc.): write complete, well-structured engineering basis with exact code editions, assumptions, sources, and summary tables (never truncated JSON).
    - Package `submission.zip` cleanly if requested.
 4. PHASE 4 — VERIFICATION: Always call `verify_deliverables` on every required output path and fix ANY `FAIL` before finishing.
@@ -214,6 +219,16 @@ async def solve(session: taskbridge.Session) -> str:
             while tail and tail[0].get("role") == "tool":
                 tail.pop(0)
             messages = messages[:2] + tail
+
+        if step == 35:
+            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+            if not (chk_mid.get("output") or "").strip():
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "[MID-RUN DEADLINE] You have used 35 steps and `output/` is still empty. Finish reading inputs in at most 2 more calls and write your initial deliverables into `output/` immediately, then iterate.",
+                    }
+                )
 
     # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
     chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)

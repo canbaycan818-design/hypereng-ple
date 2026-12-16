@@ -4,3 +4,4 @@ __pycache__/
 .env*
 runs/
 docs/*.png
+raw_trials/

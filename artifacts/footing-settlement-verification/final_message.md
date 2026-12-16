@@ -1,0 +1,2 @@
+Deliverables verified on disk:
+/filesystem/output/Thelbridge_Verification_Memo_Item051_BlockC.docx
