@@ -27,8 +27,8 @@ OPERATING PROTOCOL (MANDATORY):
    - `.xlsx` workbooks (`calc_book.xlsx`, `constraint_register.xlsx`, etc.): use `openpyxl` with ALL computed rows, formulas/values, and if a constraint/compliance register is requested, include ALL hard & soft governing code/spec constraints (typically 20-40+ detailed rows with ID, clause, target, actual, pass/fail).
    - `.csv` schedules: include ALL project rows (every feeder, circuit, member, equipment tag from inputs — NEVER just 1 sample row!).
    - `.dxf` drawings: use `ezdxf` (`doc.saveas(path)` — lowercase `saveas`, never `saveAs`) to draw real scaled layers, geometry, schedule tables, and title blocks (>1 KB; NEVER write tiny stub DXFs).
-   - `.docx` specifications: when guide/template `.docx` files exist in inputs, ALWAYS copy and edit them in-place (`python-docx`) preserving full section structure and boilerplate — NEVER write short `.docx` files from scratch.
-   - `.ifc` / BIM models: build valid IFC4 `IfcExtrudedAreaSolid` (`IfcRectangleProfileDef` + `IfcAxis2Placement3D` + `IfcDirection((0.0,0.0,1.0))`), verify tessellation via `ifcopenshell.geom.create_shape` on every product, and if `solution.py` exists, update `solution.py` itself to produce the valid IFC4 model.
+   - `.docx` specifications: when guide/template `.docx`, `.SEC` (SpecsIntact SGML), or guide `.pdf` files exist in inputs, ALWAYS parse/copy and edit the official project agency guides (`UFGS_*` / `.SEC`, NEVER `_reference_other_agencies/` like `VA_`) preserving full section structure and boilerplate — NEVER write short `.docx` files from scratch.
+   - `.ifc` / BIM models: ALWAYS inspect `docs/example.ifc` (and `submission/model.ifc`) FIRST to match exact entity types, PropertySets, and spatial hierarchy; build valid IFC4 `IfcExtrudedAreaSolid` (`IfcRectangleProfileDef` + `IfcAxis2Placement3D` + `IfcDirection((0.0,0.0,1.0))`), verify tessellation via `ifcopenshell.geom.create_shape` on every product, and if `solution.py` exists, update `solution.py` itself to produce the valid IFC4 model.
    - JSON & registers: match exact required JSON schemas/keys from inputs/prompt, and populate ALL required register rows/IDs (e.g. `R01`..`R41`).
    - Exact `output/` path: verify the exact `output/` directory inside `/filesystem/<task>/output` or `/app/.../output` from the task prompt/tree before writing (never default blindly to `/filesystem/output/`).
    - Write initial deliverables into `output/` by step 35 rather than spending all turns only reading files.
@@ -99,9 +99,12 @@ async def solve(session: taskbridge.Session) -> str:
         "        fp = os.path.join(root, f)\n"
         "        sz = os.path.getsize(fp)\n"
         "        print(f'{sz:>9} {fp}')\n"
-        "for p in sorted(glob.glob('/filesystem/**/task.md', recursive=True)) + sorted(glob.glob('/filesystem/**/README*', recursive=True)):\n"
+        "for p in sorted(glob.glob('/filesystem/**/task.md', recursive=True)) + sorted(glob.glob('/app/**/task.md', recursive=True)) + sorted(glob.glob('/filesystem/**/README*', recursive=True)):\n"
         "    print(f'=== {p} ===')\n"
         "    print(open(p, errors='replace').read(12000))\n"
+        "for p in sorted(glob.glob('/app/**/example.ifc', recursive=True) + glob.glob('/filesystem/**/example.ifc', recursive=True)):\n"
+        "    print(f'=== EXAMPLE IFC {p} ===')\n"
+        "    print(open(p, errors='replace').read(3500))\n"
         "for p in sorted(glob.glob('/filesystem/**/*.csv', recursive=True)):\n"
         "    if '/output/' in p: continue\n"
         "    print(f'=== CSV {p} ===')\n"
