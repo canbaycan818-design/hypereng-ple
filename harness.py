@@ -126,7 +126,10 @@ async def solve(session: taskbridge.Session) -> str:
             "role": "user",
             "content": (
                 f"WORKDIR: {session.workdir}\n"
-                f"{guidance}\n\n"
+                f"{guidance}\n"
+                "IFC RULE (if generating .ifc): Use ONLY integer STEP entity IDs (#1, #2, ... via an integer counter — NEVER #69a), "
+                "valid 22-char IFC GUIDs, closed IFCPOLYLINE + IFCEXTRUDEDAREASOLID solids, and aggregate every IfcBuilding under IfcSite "
+                "via IFCRELAGGREGATES (NEVER put IfcBuilding in IFCRELCONTAINEDINSPATIALSTRUCTURE). Verify EVERY numeric constraint in Python before writing.\n\n"
                 f"AVAILABLE MCP SERVERS:\n{mcp_summary}\n\n"
                 f"INITIAL WORKSPACE TREE:\n{scout_text}\n\n"
                 f"TASK INSTRUCTION:\n{session.instruction}"
@@ -230,7 +233,7 @@ async def solve(session: taskbridge.Session) -> str:
                 }
             )
 
-        # Hermes-style proactive tool-result prune: dedup identical outputs + prune oversized old tool outputs while preserving reasoning
+        # Proactive tool-result prune: dedup identical outputs + prune oversized old tool outputs while preserving reasoning
         if len(messages) > 28:
             seen_tool_hashes: set[int] = set()
             tail_start = max(2, len(messages) - 14)
@@ -255,17 +258,18 @@ async def solve(session: taskbridge.Session) -> str:
             messages = messages[:2] + tail
 
         if step in (35, 55, 75):
-            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+            chk_mid = await session.exec("find /filesystem /app \\( -path '*/output/*' -o -path '*/submission/*' \\) -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
             if not (chk_mid.get("output") or "").strip():
                 messages.append(
                     {
                         "role": "user",
-                        "content": f"[MID-RUN DEADLINE step={step}] `output/` still has no real deliverable (>200B)! STOP reading individual files. Write ONE Python script to compute and save ALL required deliverables into `output/` NOW, then verify and refine.",
+                        "content": f"[MID-RUN DEADLINE step={step}] `output/` or `submission/` still has no real deliverable (>1500B)! STOP reading individual files. Write ONE Python script to compute and save ALL required deliverables into the exact target path NOW, then verify and refine.",
                     }
                 )
 
-    # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
-    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+    # Mandatory Finalizer: if output/submission dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
+    _deliverable_find = "find /filesystem /app \\( -path '*/output/*' -o -path '*/submission/*' \\) -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5"
+    chk = await session.exec(_deliverable_find, timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
@@ -296,7 +300,7 @@ async def solve(session: taskbridge.Session) -> str:
             messages.append(entry)
             if not tcs:
                 final_answer = msg.content or final_answer
-                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+                chk2 = await session.exec(_deliverable_find, timeout_sec=15)
                 if (chk2.get("output") or "").strip():
                     break
                 messages.append({"role": "user", "content": "Output folder is STILL empty! Call `run_python_calc` or `write_file` NOW to create the deliverable file."})
