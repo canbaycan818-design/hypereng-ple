@@ -1,0 +1,6 @@
+Deliverables verified on disk:
+/filesystem/dc_structural__eor_revision__blind/output/issue_plan.csv
+/filesystem/dc_structural__eor_revision__blind/output/sheet_index.csv
+/filesystem/dc_structural__eor_revision__blind/output/disposition_register.csv
+/filesystem/dc_structural__eor_revision__blind/output/submission.zip
+/filesystem/dc_structural__eor_revision__blind/output/design_basis.md

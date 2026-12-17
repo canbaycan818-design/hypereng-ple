@@ -1,1 +1,6 @@
-Task completed.
+Deliverables verified on disk:
+/filesystem/electrical__lv_cable_sizing__blind/output/submission.zip
+/filesystem/electrical__lv_cable_sizing__blind/output/E-621_wire_schedule.dxf
+/filesystem/electrical__lv_cable_sizing__blind/output/design_basis.md
+/filesystem/electrical__lv_cable_sizing__blind/output/constraint_register.xlsx
+/filesystem/electrical__lv_cable_sizing__blind/output/calc_book.xlsx

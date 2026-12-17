@@ -101,7 +101,7 @@ async def solve(session: taskbridge.Session) -> str:
         "        print(f'{sz:>9} {fp}')\n"
         "for p in sorted(glob.glob('/filesystem/**/task.md', recursive=True)) + sorted(glob.glob('/filesystem/**/README*', recursive=True)):\n"
         "    print(f'=== {p} ===')\n"
-        "    print(open(p, errors='replace').read(4000))\n"
+        "    print(open(p, errors='replace').read(12000))\n"
         "for p in sorted(glob.glob('/filesystem/**/*.csv', recursive=True)):\n"
         "    if '/output/' in p: continue\n"
         "    print(f'=== CSV {p} ===')\n"
@@ -111,11 +111,11 @@ async def solve(session: taskbridge.Session) -> str:
         "PY",
         timeout_sec=30,
     )
-    scout_text = compact_output(scout.get("output", ""), max_chars=12000)
+    scout_text = compact_output(scout.get("output", ""), max_chars=20000)
 
     max_tokens = int(os.environ.get("MAX_OUTPUT_TOKENS", "16384"))
-    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "85"))
-    verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "1"))
+    max_turns = int(os.environ.get("HYPERENG_MAX_TURNS", "95"))
+    verify_passes = int(os.environ.get("HYPERENG_VERIFY_PASSES", "2"))
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": STABLE_SYSTEM_PREFIX},
@@ -220,18 +220,18 @@ async def solve(session: taskbridge.Session) -> str:
                 tail.pop(0)
             messages = messages[:2] + tail
 
-        if step == 35:
-            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+        if step in (35, 55, 75):
+            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
             if not (chk_mid.get("output") or "").strip():
                 messages.append(
                     {
                         "role": "user",
-                        "content": "[MID-RUN DEADLINE] You have used 35 steps and `output/` is still empty. Finish reading inputs in at most 2 more calls and write your initial deliverables into `output/` immediately, then iterate.",
+                        "content": f"[MID-RUN DEADLINE step={step}] `output/` still has no real deliverable (>200B)! STOP reading individual files. Write ONE Python script to compute and save ALL required deliverables into `output/` NOW, then verify and refine.",
                     }
                 )
 
     # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
-    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
@@ -262,7 +262,7 @@ async def solve(session: taskbridge.Session) -> str:
             messages.append(entry)
             if not tcs:
                 final_answer = msg.content or final_answer
-                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
                 if (chk2.get("output") or "").strip():
                     break
                 messages.append({"role": "user", "content": "Output folder is STILL empty! Call `run_python_calc` or `write_file` NOW to create the deliverable file."})
@@ -275,27 +275,37 @@ async def solve(session: taskbridge.Session) -> str:
                 telemetry.tool_calls += 1
                 result = await executor.execute(tc.function.name, args)
                 messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
-            chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -not -name '.keep' 2>/dev/null | head -n 5", timeout_sec=15)
+            chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
             if (chk2.get("output") or "").strip():
                 final_answer = f"Deliverables verified on disk:\n{chk2.get('output')}"
                 break
 
-    # Auto-package any raw deliverables in output/ into submission.zip if missing
+    # Auto-package any raw deliverables in output/ into submission.zip (merge missing members if zip exists)
     await session.exec(
         "python3 - << 'PY'\n"
         "import glob, os, zipfile\n"
         "for out_dir in sorted(set(glob.glob('/filesystem/**/output', recursive=True) + glob.glob('/app/**/output', recursive=True))):\n"
         "    if not os.path.isdir(out_dir): continue\n"
         "    zpath = os.path.join(out_dir, 'submission.zip')\n"
-        "    if os.path.exists(zpath) and os.path.getsize(zpath) > 200: continue\n"
         "    members = []\n"
         "    for root, _, files in os.walk(out_dir):\n"
         "        for f in sorted(files):\n"
-        "            if f in ('.keep', 'submission.zip') or f.endswith('.py'): continue\n"
+        "            if f in ('.keep', 'submission.zip') or f.startswith(('dummy.', 'test.')) or f.endswith('.py'): continue\n"
         "            members.append(os.path.join(root, f))\n"
-        "    if members:\n"
-        "        with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:\n"
-        "            for m in members:\n"
+        "    if not members: continue\n"
+        "    existing = set()\n"
+        "    mode = 'w'\n"
+        "    if os.path.exists(zpath) and os.path.getsize(zpath) > 0:\n"
+        "        try:\n"
+        "            with zipfile.ZipFile(zpath, 'r') as zr:\n"
+        "                existing = set(zr.namelist())\n"
+        "            mode = 'a'\n"
+        "        except Exception:\n"
+        "            mode = 'w'\n"
+        "    missing = [m for m in members if os.path.relpath(m, out_dir) not in existing]\n"
+        "    if mode == 'w' or missing:\n"
+        "        with zipfile.ZipFile(zpath, mode, zipfile.ZIP_DEFLATED) as z:\n"
+        "            for m in (members if mode == 'w' else missing):\n"
         "                z.write(m, os.path.relpath(m, out_dir))\n"
         "PY",
         timeout_sec=15,
