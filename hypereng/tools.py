@@ -315,7 +315,7 @@ class ToolExecutor:
                 "            with zipfile.ZipFile(io.BytesIO(data)) as dz:\n"
                 "                xml = dz.read('word/document.xml').decode('utf-8', 'replace')\n"
                 "                txt = re.sub(r'<[^>]+>', ' ', xml).strip()\n"
-                "                if len(txt) < 400: bad.append(f'{n}: stub docx ({len(txt)} chars text)')\n"
+                "                if len(txt) < 2000 or len(data) < 8000: bad.append(f'{n}: stub docx ({len(data)}B, {len(txt)} chars — copy & edit full template .docx in-place!)')\n"
                 "        except Exception as e: bad.append(f'{n}: invalid docx ({e})')\n"
                 "    elif n.endswith('.csv'):\n"
                 "        rows = list(csv.reader(io.StringIO(data.decode('utf-8','replace'))))\n"

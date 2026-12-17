@@ -135,6 +135,7 @@ async def solve(session: taskbridge.Session) -> str:
     verify_triggered = 0
     checkpoint_sent = False
     deadline_checkpoint_sent = False
+    recent_call_sigs: list[str] = []
 
     for step in range(max_turns):
         remaining = session.time_left()
@@ -210,18 +211,48 @@ async def solve(session: taskbridge.Session) -> str:
             except Exception:
                 args = {}
             telemetry.tool_calls += 1
+            sig = f"{tc.function.name}:{json.dumps(args, sort_keys=True)[:240]}"
+            recent_call_sigs.append(sig)
+            if len(recent_call_sigs) > 6:
+                recent_call_sigs.pop(0)
             result = await executor.execute(tc.function.name, args)
             messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
 
-        # Keep conversation compact to stay within free-tier TPM limits without orphaning tool pairs
-        if len(messages) > 44:
-            tail = messages[-28:]
+        if len(recent_call_sigs) >= 3 and len(set(recent_call_sigs[-3:])) == 1:
+            recent_call_sigs.clear()
+            messages.append(
+                {
+                    "role": "user",
+                    "content": "[STUCK DETECTOR] You repeated the exact same tool call 3 times in a row. STOP repeating it; inspect the error/output and pivot to a different Python script or approach.",
+                }
+            )
+
+        # Hermes-style proactive tool-result prune: dedup identical outputs + prune oversized old tool outputs while preserving reasoning
+        if len(messages) > 28:
+            seen_tool_hashes: set[int] = set()
+            tail_start = max(2, len(messages) - 14)
+            for idx in range(len(messages) - 1, 1, -1):
+                m = messages[idx]
+                if m.get("role") != "tool":
+                    continue
+                c = str(m.get("content") or "")
+                if len(c) > 400:
+                    h = hash(c)
+                    if h in seen_tool_hashes:
+                        m["content"] = "[Duplicate older tool output cleared — newer identical copy retained below]"
+                        continue
+                    seen_tool_hashes.add(h)
+                if idx < tail_start and len(c) > 1200:
+                    m["content"] = f"{c[:450]}\n... [Pruned {len(c) - 650} chars of older tool output] ...\n{c[-200:]}"
+
+        if len(messages) > 72:
+            tail = messages[-40:]
             while tail and tail[0].get("role") == "tool":
                 tail.pop(0)
             messages = messages[:2] + tail
 
         if step in (35, 55, 75):
-            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+            chk_mid = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
             if not (chk_mid.get("output") or "").strip():
                 messages.append(
                     {
@@ -231,7 +262,7 @@ async def solve(session: taskbridge.Session) -> str:
                 )
 
     # Mandatory Finalizer: if output dir has no real deliverable (ignore .keep), force up to 12 turns (only write/calc)
-    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+    chk = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
     if not (chk.get("output") or "").strip():
         messages.append(
             {
@@ -262,7 +293,7 @@ async def solve(session: taskbridge.Session) -> str:
             messages.append(entry)
             if not tcs:
                 final_answer = msg.content or final_answer
-                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+                chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
                 if (chk2.get("output") or "").strip():
                     break
                 messages.append({"role": "user", "content": "Output folder is STILL empty! Call `run_python_calc` or `write_file` NOW to create the deliverable file."})
@@ -275,7 +306,7 @@ async def solve(session: taskbridge.Session) -> str:
                 telemetry.tool_calls += 1
                 result = await executor.execute(tc.function.name, args)
                 messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": result})
-            chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +200c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
+            chk2 = await session.exec("find /filesystem /app -path '*/output/*' -type f -size +1500c -not -name '*.py' -not -name 'dummy.*' -not -name 'test.*' 2>/dev/null | head -n 5", timeout_sec=15)
             if (chk2.get("output") or "").strip():
                 final_answer = f"Deliverables verified on disk:\n{chk2.get('output')}"
                 break
