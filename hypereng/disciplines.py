@@ -114,5 +114,8 @@ def build_discipline_guidance(profile: DisciplineProfile) -> str:
         f"[DISCIPLINE PROFILE: {profile.name.upper()}]\n"
         f"Applicable Standards: {', '.join(profile.standards)}\n"
         f"Preferred Python Verification Libraries: {', '.join(profile.python_libs)}\n"
-        f"Mandatory Engineering Checks:\n{checks}"
+        f"Mandatory Engineering Checks:\n{checks}\n"
+        "Rubric & Zero-Fail Gate (G=1): Address EVERY sub-question explicitly with unit-verified Python outputs, "
+        "cite exact governing code clauses, include a structured summary table in final deliverables, "
+        "and run `verify_deliverables` after every deliverable mutation."
     )

@@ -75,7 +75,7 @@ class ToolMemoizer:
         self._cache.clear()
 
 
-def compact_output(text: str, max_chars: int = 4200) -> str:
+def compact_output(text: str, max_chars: int = 3600) -> str:
     """Surgically compact oversized tool output while preserving head & tail."""
     if len(text) <= max_chars:
         return text

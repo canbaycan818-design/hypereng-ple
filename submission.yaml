@@ -2,12 +2,13 @@
 # Licensed under the Apache License, Version 2.0
 
 name: hypereng-ple
-model_api: google-cloud/gemini-3.8-flash
+model_api: google-cloud/gemini-4-neon
 env:
   MAX_OUTPUT_TOKENS: "32000"
   REASONING_EFFORT: "adaptive"
   HYPERENG_CACHE_PREFIX: "1"
   HYPERENG_VERIFY_PASSES: "2"
+  HYPERENG_MAX_TURNS: "105"
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt

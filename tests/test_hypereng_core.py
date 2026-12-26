@@ -41,7 +41,10 @@ class HyperEngCoreTests(unittest.TestCase):
     def test_adaptive_reasoning_and_tools(self) -> None:
         self.assertEqual(choose_reasoning_effort("scout", "adaptive"), "low")
         self.assertEqual(choose_reasoning_effort("verify", "adaptive"), "high")
-        self.assertEqual(len(TOOL_DEFINITIONS), 8)
+        self.assertGreaterEqual(len(TOOL_DEFINITIONS), 10)
+        names = {t["function"]["name"] for t in TOOL_DEFINITIONS}
+        for req in ("exec_bash", "read_lines", "run_python_calc", "verify_deliverables", "crop_image"):
+            self.assertIn(req, names)
 
 
 if __name__ == "__main__":
