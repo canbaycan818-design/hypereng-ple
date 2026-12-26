@@ -22,6 +22,7 @@ STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-eng
 
 OPERATING PROTOCOL (MANDATORY):
 1. PHASE 1 — BATCH SCOUT & MCP SWEEP (Turns 1-4): Inspect the directory tree and ALL task/project input files (PDF, CSV, XLSX, DXF, IFC, JSON, MD) in 1-2 batched Python scripts. Extract the EXACT required deliverable path(s), filenames, column schemas, and the COMPLETE list of ALL project items/circuits/equipment/members.
+   - NEVER-FILTER SCHEDULES RULE: When reading unit cost schedules, price lists, equipment lists, or spec tables (e.g. `CC_Unit_Cost_Schedule.pdf`, `CEL`, `Price_List`), NEVER filter lines by a pre-selected list of item IDs from a draft estimate! Always dump 100% of ALL rows/items in the schedule so substituted, deeper/larger-size, or missing line items (e.g., 2.03, 2.36, 2.38) are NEVER hidden!
    - MANDATORY MCP DATA SWEEP: Whenever `AVAILABLE MCP SERVERS` lists ANY tools (wiki, comments, email/messages, calendar, issues, docs), you MUST immediately call EVERY list/search/read MCP tool in Turns 1-3 (including page comments, thread replies, and calendar events) BEFORE drawing any conclusions! Critical substitutions, equipment changes, withdrawals, and latest directives frequently live ONLY in MCP wiki comments, emails, or calendar notes.
 2. PHASE 2 — COMPLETE PYTHON COMPUTATION & CONTRADICTION AUDIT: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf/PIL/cv2/pytesseract) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. For `.png`/`.jpg`/drawing inputs, inspect them via Python (`PIL`, `cv2`, `pytesseract`, `numpy`) and/or available MCP tools — NEVER refuse or claim you lack image-processing capabilities! NEVER invent toy 1-row examples, placeholder/rounded numbers, or skip items!
    - CROSS-DOCUMENT CONTRADICTION, WITHDRAWAL & SOURCE-OF-TRUTH RULE: Never stop at the first or coarsest value found (e.g., coarse background mesh vs. refined fire-region cell size, preliminary vs. final spec, Rev 0 vs. Rev 2). Scan ALL input documents, attachments, tables, emails, and MCP wiki comments; whenever values conflict or an item is withdrawn/substituted, build an explicit Source-of-Truth reconciliation table, remove withdrawn items from active release lists (stating EMPTY/NONE if none remain), adopt the latest approved / most-restrictive value, and compute exact ratios in Python.
@@ -36,7 +37,7 @@ OPERATING PROTOCOL (MANDATORY):
    - JSON & registers: match exact required JSON schemas/keys from inputs/prompt, and populate ALL required register rows/IDs (e.g. `R01`..`R41`).
    - Exact `output/` path: verify the exact `output/` directory inside `/filesystem/<task>/output` or `/app/.../output` from the task prompt/tree before writing (never default blindly to `/filesystem/output/`).
    - Write initial deliverables into `output/` by step 35 rather than spending all turns only reading files.
-   - `.md` reports (`design_basis.md`, etc.): write complete, well-structured engineering basis with exact code editions, assumptions, sources, and summary tables (never truncated JSON).
+   - `.md` reports (`design_basis.md`, etc.) & `.docx` engineering memos: NEVER write a short high-level summary that omits raw parsed details! Every engineering report/memo MUST include a Complete Technical & Financial Audit section explicitly stating: (a) ALL parsed boundary/mesh/geometry parameters (cell zones, patch counts, unit vectors, roughness lengths, exact differences `|A - B|`), (b) ALL explicit negative/absence facts (missing site records, constant-only properties, unapplied contingency/overhead/risk multipliers = 0%), and (c) exact code/QA calculations in Python.
    - `.fds` / CFD / fire-solve models: parse EVERY `&MESH`, `&REAC`, `&SURF`, `&DEVC` line across ALL `.fds` files in Python; report BOTH coarse background `dx` AND finest fire-region `dx_min`, compute exact $D^*$ and $D^*/dx_{\min}$ from exact HRR $Q$, and escalate any QA band violation.
    - Package `submission.zip` cleanly if requested.
 4. PHASE 4 — VERIFICATION: Always call `verify_deliverables` on every required output path and fix ANY `FAIL` before finishing.
@@ -302,13 +303,15 @@ async def solve(session: taskbridge.Session) -> str:
                 verify_triggered += 1
                 if verify_triggered == 1:
                     _v_prompt = (
-                        f"[ADVERSARIAL CRITIC AUDIT 1/{verify_passes} — CHECK ALL 5 PLE FAILURE MODES]\n"
-                        "Stop and challenge your own solution before finalizing:\n"
-                        "1. DRAWINGS/CALLOUTS: If drawings exist, did you run `scan_drawing_grid` / `crop_image` to verify EVERY callout, inlet type, ramp, and exact symbol count (ZERO rounded guesses like 10/12/24/40/120)?\n"
-                        "2. MCP/REVISIONS/WITHDRAWALS: Did you call EVERY MCP tool (wiki comments, emails, calendar) and apply latest revisions while removing withdrawn items?\n"
-                        "3. NO FALSE COMPLIANCE: If you wrote 'No discrepancies' or 'All pass', re-audit EVERY clause, unit conversion, and QA band in Python — PLE tasks almost always hide a conflict or violation!\n"
-                        "4. OPTIMIZATION & HARD GATES: If discrete options or `cost_bound` exist, verify `cost <= cost_bound` and 100% of hard constraints (`G=1`, `H01..`, `R01..`) are populated and satisfied.\n"
-                        "Fix ANY gap in Python now, then call `verify_deliverables`."
+                        f"[VERIHARNESS DISAGREEMENT RESOLVER & CONSENSUS CHALLENGER {verify_triggered}/{verify_passes}]\n"
+                        "Execute two mandatory evidence-backed audits before finalizing:\n"
+                        "A. DISAGREEMENT RESOLVER: List EVERY competing number, cell size, equipment model, or spec value found across files/MCP/drawings, cite the exact file path + page/row, and prove in Python which one governs (never pick an earlier/coarser/superseded draft!).\n"
+                        "B. CONSENSUS CHALLENGER: Challenge every 'compliant / no discrepancy / complete' assumption for omitted requirements:\n"
+                        "  1. DRAWINGS/CALLOUTS: Did `scan_drawing_grid` / `crop_image` verify EVERY callout, inlet type, ramp, and exact symbol count, keeping drawing `type_mark` (`R1..`) separate from BOM part codes?\n"
+                        "  2. MCP/REVISIONS/WITHDRAWALS: Were ALL MCP tools (wiki comments, emails, calendar) queried and withdrawn items excluded?\n"
+                        "  3. FULL SCHEDULE/BOM ROWS: Did you dump 100% of unit-cost/equipment schedules (never pre-filtered) and populate ALL BOM/register rows (`H01..`, `R01..`)?\n"
+                        "  4. OPTIMIZATION & HARD GATES: Verify `cost <= cost_bound`, exact units, and `G=1` in Python.\n"
+                        "Revise any affected deliverable files now, then call `verify_deliverables`."
                     )
                 else:
                     _v_prompt = (
