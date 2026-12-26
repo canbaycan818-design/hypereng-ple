@@ -21,10 +21,14 @@ from hypereng.tools import TOOL_DEFINITIONS, ToolExecutor
 STABLE_SYSTEM_PREFIX = """You are HyperEng-PLE, an elite autonomous physical-engineering agent solving multi-hour structural, civil, electrical, and mechanical engineering tasks inside an isolated Linux container (no internet).
 
 OPERATING PROTOCOL (MANDATORY):
-1. PHASE 1 — BATCH SCOUT (Turns 1-4): Inspect the directory tree and ALL task/project input files (PDF, CSV, XLSX, DXF, IFC, JSON, MD) in 1-2 batched Python scripts. Extract the EXACT required deliverable path(s), filenames, column schemas, and the COMPLETE list of ALL project items/circuits/equipment/members.
-2. PHASE 2 — COMPLETE PYTHON COMPUTATION: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf/PIL/cv2/pytesseract) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. For `.png`/`.jpg`/drawing inputs, inspect them via Python (`PIL`, `cv2`, `pytesseract`, `numpy`) and/or available MCP tools — NEVER refuse or claim you lack image-processing capabilities! NEVER invent toy 1-row examples or skip items!
-3. PHASE 3 — FULL DELIVERABLE GENERATION:
-   - `.xlsx` workbooks (`calc_book.xlsx`, `constraint_register.xlsx`, etc.): use `openpyxl` with ALL computed rows, formulas/values, and if a constraint/compliance register is requested, include ALL hard & soft governing code/spec constraints (typically 20-40+ detailed rows with ID, clause, target, actual, pass/fail).
+1. PHASE 1 — BATCH SCOUT & MCP SWEEP (Turns 1-4): Inspect the directory tree and ALL task/project input files (PDF, CSV, XLSX, DXF, IFC, JSON, MD) in 1-2 batched Python scripts. Extract the EXACT required deliverable path(s), filenames, column schemas, and the COMPLETE list of ALL project items/circuits/equipment/members.
+   - MANDATORY MCP DATA SWEEP: Whenever `AVAILABLE MCP SERVERS` lists ANY tools (wiki, comments, email/messages, calendar, issues, docs), you MUST immediately call EVERY list/search/read MCP tool in Turns 1-3 (including page comments, thread replies, and calendar events) BEFORE drawing any conclusions! Critical substitutions, equipment changes, withdrawals, and latest directives frequently live ONLY in MCP wiki comments, emails, or calendar notes.
+2. PHASE 2 — COMPLETE PYTHON COMPUTATION & CONTRADICTION AUDIT: Write a comprehensive Python script (`run_python_calc` with numpy/scipy/sympy/pandas/pypdf/openpyxl/ezdxf/PIL/cv2/pytesseract) that parses 100% of input items and computes ALL governing engineering quantities, unit conversions, code factors, and optimization bounds. For `.png`/`.jpg`/drawing inputs, inspect them via Python (`PIL`, `cv2`, `pytesseract`, `numpy`) and/or available MCP tools — NEVER refuse or claim you lack image-processing capabilities! NEVER invent toy 1-row examples, placeholder/rounded numbers, or skip items!
+   - CROSS-DOCUMENT CONTRADICTION, WITHDRAWAL & SOURCE-OF-TRUTH RULE: Never stop at the first or coarsest value found (e.g., coarse background mesh vs. refined fire-region cell size, preliminary vs. final spec, Rev 0 vs. Rev 2). Scan ALL input documents, attachments, tables, emails, and MCP wiki comments; whenever values conflict or an item is withdrawn/substituted, build an explicit Source-of-Truth reconciliation table, remove withdrawn items from active release lists (stating EMPTY/NONE if none remain), adopt the latest approved / most-restrictive value, and compute exact ratios in Python.
+   - NUMERICAL OPTIMIZATION & COST FEASIBILITY RULE: Whenever a design problem has multiple zones, discrete options (gages, cable sizes, chillers, footings), or a budget/cost bound (`cost_bound`), use `scipy.optimize` / exact Python enumeration to find the MINIMUM-COST feasible solution satisfying 100% of hard constraints (`cost <= cost_bound`, `G=1`). Never guess rounded heuristic parameters!
+   - MANDATORY LIMIT & ESCALATION CHECK: Never assume compliance! Numerically verify EVERY parameter against EVERY QA/code/spec band in Python. Whenever ANY parameter violates a limit or documents conflict, explicitly flag NON-COMPLIANT and issue the required PE/Director escalation or formal exception/RFI/NCR decision.
+3. PHASE 3 — FULL DELIVERABLE GENERATION (TEMPLATE-FIRST):
+   - `.xlsx` workbooks (`calc_book.xlsx`, `deck_design.xlsx`, `constraint_register.xlsx`, etc.): FIRST inspect `templates/` — if a template `.xlsx` exists, COPY IT IN-PLACE and preserve its EXACT sheet names, headers, row IDs, and formulas! Populate 100% of computed rows/scenarios (NEVER invent custom sheet names or hardcoded rounded numbers). For constraint/compliance registers, extract ALL hard & soft governing constraints from the project's actual input files/templates (preserving exact IDs like `H01..H21`, `S01..S07`, `R01..R41`, exact clauses, numeric limits, and calculated actuals — NEVER write generic textbook filler rows).
    - `.csv` schedules: include ALL project rows (every feeder, circuit, member, equipment tag from inputs — NEVER just 1 sample row!).
    - `.dxf` drawings: use `ezdxf` (`doc.saveas(path)` — lowercase `saveas`, never `saveAs`) to draw real scaled layers, geometry, schedule tables, and title blocks (>1 KB; NEVER write tiny stub DXFs).
    - `.docx` specifications: when guide/template `.docx`, `.SEC` (SpecsIntact SGML), or guide `.pdf` files exist in inputs, ALWAYS parse/copy and edit the official project agency guides (`UFGS_*` / `.SEC`, NEVER `_reference_other_agencies/` like `VA_`) preserving full section structure and boilerplate — NEVER write short `.docx` files from scratch.
@@ -33,6 +37,7 @@ OPERATING PROTOCOL (MANDATORY):
    - Exact `output/` path: verify the exact `output/` directory inside `/filesystem/<task>/output` or `/app/.../output` from the task prompt/tree before writing (never default blindly to `/filesystem/output/`).
    - Write initial deliverables into `output/` by step 35 rather than spending all turns only reading files.
    - `.md` reports (`design_basis.md`, etc.): write complete, well-structured engineering basis with exact code editions, assumptions, sources, and summary tables (never truncated JSON).
+   - `.fds` / CFD / fire-solve models: parse EVERY `&MESH`, `&REAC`, `&SURF`, `&DEVC` line across ALL `.fds` files in Python; report BOTH coarse background `dx` AND finest fire-region `dx_min`, compute exact $D^*$ and $D^*/dx_{\min}$ from exact HRR $Q$, and escalate any QA band violation.
    - Package `submission.zip` cleanly if requested.
 4. PHASE 4 — VERIFICATION: Always call `verify_deliverables` on every required output path and fix ANY `FAIL` before finishing.
 5. FINAL RESPONSE: Summarize exact deliverables written, item counts, verified engineering results, and checks passed."""
@@ -111,16 +116,34 @@ async def solve(session: taskbridge.Session) -> str:
         "    lines = open(p, errors='replace').read().splitlines()\n"
         "    print(f'rows={len(lines)}')\n"
         "    for ln in lines[:8]: print(ln[:200])\n"
+        "import zipfile, xml.etree.ElementTree as ET\n"
+        "for tp in sorted(glob.glob('/filesystem/**/templates/*.xlsx', recursive=True)):\n"
+        "    try:\n"
+        "        with zipfile.ZipFile(tp) as z:\n"
+        "            ss = [ ''.join(t.itertext()) for t in ET.fromstring(z.read('xl/sharedStrings.xml')) ] if 'xl/sharedStrings.xml' in z.namelist() else []\n"
+        "            sheets = [e.attrib.get('name') for e in ET.fromstring(z.read('xl/workbook.xml')).iter() if e.tag.endswith('sheet')]\n"
+        "            print(f'=== TEMPLATE {tp} sheets={sheets} ===')\n"
+        "            for sn in sorted(n for n in z.namelist() if n.startswith('xl/worksheets/sheet'))[:6]:\n"
+        "                rows = [e for e in ET.fromstring(z.read(sn)).iter() if e.tag.endswith('row')]\n"
+        "                if rows:\n"
+        "                    hdr = [ (ss[int(next((x.text for x in c if x.tag.endswith('v')), 0))] if c.attrib.get('t')=='s' else ''.join(c.itertext())) for c in rows[0] ]\n"
+        "                    print(f'  {sn}: rows={len(rows)} hdr={hdr[:12]}')\n"
+        "    except Exception as ex: print(f'TEMPLATE ERR {tp}: {ex}')\n"
+        "for tp in sorted(glob.glob('/filesystem/**/templates/*.csv', recursive=True)):\n"
+        "    lines = open(tp, errors='replace').read().splitlines()\n"
+        "    print(f'=== TEMPLATE CSV {tp} (rows={len(lines)}) ===')\n"
+        "    for ln in lines[:12]: print(' ', ln[:200])\n"
         "PY",
         timeout_sec=30,
     )
     scout_text = compact_output(scout.get("output", ""), max_chars=20000)
 
-    # Auto-preload up to 7 engineering drawing images (.png/.jpg) from input/ so visual specs are never skipped
+    # Auto-preload up to 7 engineering drawing images (.png/.jpg) from ANY non-output folder so visual specs are never skipped
     _img_list_res = await session.exec(
         "python3 - << 'PY'\n"
         "import glob\n"
-        "imgs = sorted(set(glob.glob('/filesystem/**/input/*.png', recursive=True) + glob.glob('/app/**/input/*.png', recursive=True) + glob.glob('/filesystem/**/input/*.jpg', recursive=True) + glob.glob('/app/**/input/*.jpg', recursive=True)))\n"
+        "imgs = sorted(set(glob.glob('/filesystem/**/*.png', recursive=True) + glob.glob('/filesystem/**/*.jpg', recursive=True) + glob.glob('/app/**/input/*.png', recursive=True) + glob.glob('/app/**/input/*.jpg', recursive=True)))\n"
+        "imgs = [p for p in imgs if '/output/' not in p and '/.' not in p]\n"
         "for p in imgs[:7]: print(p)\n"
         "PY",
         timeout_sec=15,
@@ -167,8 +190,9 @@ async def solve(session: taskbridge.Session) -> str:
                 "valid 22-char IFC GUIDs, closed IFCPOLYLINE + IFCEXTRUDEDAREASOLID solids, and aggregate every IfcBuilding under IfcSite "
                 "via IFCRELAGGREGATES (NEVER put IfcBuilding in IFCRELCONTAINEDINSPATIALSTRUCTURE). Verify EVERY numeric constraint in Python before writing. "
                 "For Data Hall MEP routing: Route CableTray (Z=2790) and Busway (Z=2950) OVERHEAD (never bury Tray/Busway underground!) and CHW underfloor or Z=2620, with >=300mm Y-separation between Tray & Busway and EVERY overhead MEP top Z <= sprinkler_deflector_Z - 460mm! NEVER apply coordinates in BOTH ObjectPlacement AND ProfileDef, ALWAYS connect every row branch to its backbone via perpendicular headers using min(p1,p2) for box origin, and call verify_deliverables(['output/solution.py']) immediately after writing.\n"
-                "IMAGE & TEMPLATE RULE: If input/ contains .png/.jpg drawings (e.g. A-101, A-301, M-101), call `view_image(path)` and `crop_image(path, x0, y0, x1, y1)` (0..1 normalized) to zoom into dense schedules/dimensions before computing coordinates. "
-                "If templates/ exists, copy and populate the exact template workbooks/files in-place with ALL rows and constraint families (never 3-row stubs).\n"
+                "IMAGE, DRAWING & TAKEOFF RULE: If input/ or drawings/ contains .png/.jpg sheets (e.g. A-101, C-6, C-8, E-001, E-201), NEVER guess or round counts (like 10, 12, 24, 40, 120) from a zoomed-out overview! You MUST call `scan_drawing_grid(path)` / `crop_image(path, x0, y0, x1, y1)` across overlapping quadrants (legend, keyed notes, grid bays) and/or run `cv2.matchTemplate` / `pytesseract` in Python to read EVERY callout (inlet types, access ramps, keyed notes) and count EVERY symbol instance one by one. In takeoff/BOM tasks, NEVER put BOM part codes (e.g. `DEV-DUP-20`, `BOX-4SQ-21`) into `type_mark` or `for_type_mark` — `type_mark` MUST be the exact drawing symbol mark from the Symbol Legend (e.g. `R1..R7`, `S1..`, `J1..`)! NEVER claim 'No discrepancies found' or 'Matches plan count' without proving every single callout and schedule row in Python. "
+                "If templates/ exists, inspect EVERY sheet/row/header of every template FIRST, copy it in-place, and populate ALL rows, scenarios, and constraint families (e.g. H01..H21, S01..S07, R01..R41) preserving exact sheet names and schemas (never 3-row stubs, never custom sheet names, never hardcoded rounded numbers).\n"
+                "CONTRADICTION & ESCALATION RULE: Scan ALL documents, revisions, emails, and appendices for cross-document contradictions or limit violations. Always use the most-restrictive/refined engineering parameter (never coarse background defaults), check every QA/code band numerically in Python, and explicitly escalate/flag any violation or exception requiring PE/Director approval.\n"
                 "REVISION RULE: Always check document dates/revisions — NEVER use superseded/older files (e.g. 2024, Rev 0/1) when newer as-built scans, federated models, or Rev 2/2026 specs exist.\n\n"
                 f"AVAILABLE MCP SERVERS:\n{mcp_summary}\n\n"
                 f"INITIAL WORKSPACE TREE:\n{scout_text}\n\n"
@@ -197,6 +221,15 @@ async def solve(session: taskbridge.Session) -> str:
         if remaining is not None and remaining < 75:
             await session.log(f"[HyperEng] Deadline guard triggered ({remaining:.1f}s left); flushing final summary.")
             break
+
+        # Observation masking: keep pinned system/task/preloaded-image messages + last 14 messages intact;
+        # stub older verbose tool outputs to prevent context rot and cut input-token cost on the Pareto frontier.
+        _pin_count = 3 if _preloaded_imgs else 2
+        if len(messages) > _pin_count + 14:
+            for _mi in range(_pin_count, len(messages) - 14):
+                _msg = messages[_mi]
+                if _msg.get("role") == "tool" and isinstance(_msg.get("content"), str) and len(_msg["content"]) > 320 and not _msg["content"].startswith("[cleared:"):
+                    _msg["content"] = f"[cleared: prior tool output ({len(_msg['content'])} chars); call tool again if needed]"
 
         if (not deadline_checkpoint_sent and remaining is not None and remaining < 180) or (not checkpoint_sent and step == 14):
             if remaining is not None and remaining < 180:
@@ -267,17 +300,22 @@ async def solve(session: taskbridge.Session) -> str:
                 continue
             if verify_triggered < verify_passes:
                 verify_triggered += 1
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            f"[INDEPENDENT VERIFIER PASS {verify_triggered}/{verify_passes}]\n"
-                            "Before finishing: (1) Call `verify_deliverables` on every required output file, "
-                            "(2) Re-check all units, safety factors, and Python numerical assertions, "
-                            "(3) Confirm no temporary files pollute deliverables. Reply with your verified final summary."
-                        ),
-                    }
-                )
+                if verify_triggered == 1:
+                    _v_prompt = (
+                        f"[ADVERSARIAL CRITIC AUDIT 1/{verify_passes} — CHECK ALL 5 PLE FAILURE MODES]\n"
+                        "Stop and challenge your own solution before finalizing:\n"
+                        "1. DRAWINGS/CALLOUTS: If drawings exist, did you run `scan_drawing_grid` / `crop_image` to verify EVERY callout, inlet type, ramp, and exact symbol count (ZERO rounded guesses like 10/12/24/40/120)?\n"
+                        "2. MCP/REVISIONS/WITHDRAWALS: Did you call EVERY MCP tool (wiki comments, emails, calendar) and apply latest revisions while removing withdrawn items?\n"
+                        "3. NO FALSE COMPLIANCE: If you wrote 'No discrepancies' or 'All pass', re-audit EVERY clause, unit conversion, and QA band in Python — PLE tasks almost always hide a conflict or violation!\n"
+                        "4. OPTIMIZATION & HARD GATES: If discrete options or `cost_bound` exist, verify `cost <= cost_bound` and 100% of hard constraints (`G=1`, `H01..`, `R01..`) are populated and satisfied.\n"
+                        "Fix ANY gap in Python now, then call `verify_deliverables`."
+                    )
+                else:
+                    _v_prompt = (
+                        f"[FINAL VERIFICATION GATE {verify_triggered}/{verify_passes}]\n"
+                        "Call `verify_deliverables` on every required output file, confirm ZERO `FAIL` lines and no polluting temp files, then reply with your verified final summary."
+                    )
+                messages.append({"role": "user", "content": _v_prompt})
                 continue
             break
 
@@ -324,12 +362,19 @@ async def solve(session: taskbridge.Session) -> str:
             if isinstance(result, str) and ("__IMAGE_DATA_URL__:" in result or "__IMAGE_CHUNKED__:" in result):
                 _lines = result.splitlines()
                 _hdr = next((l for l in _lines if l.startswith("__IMAGE_DATA_URL__:") or l.startswith("__IMAGE_CHUNKED__:")), "")
-                _parts = _hdr.split(":", 3)
-                _mime = _parts[1] if len(_parts) >= 2 else "image/png"
-                _ipath = _parts[2] if len(_parts) >= 3 else "image"
+                if _hdr.startswith("__IMAGE_CHUNKED__:"):
+                    _left, _tot_s = _hdr.rsplit(":", 1)
+                    _lparts = _left.split(":", 2)
+                    _mime = _lparts[1] if len(_lparts) >= 2 else "image/png"
+                    _ipath = _lparts[2] if len(_lparts) >= 3 else "image"
+                    _tot = int(_tot_s)
+                else:
+                    _parts = _hdr.split(":", 2)
+                    _mime = _parts[1] if len(_parts) >= 2 else "image/png"
+                    _ipath = _parts[2] if len(_parts) >= 3 else "image"
+                    _tot = 0
                 _durl = next((l for l in _lines if l.startswith("data:image/")), "")
-                if _hdr.startswith("__IMAGE_CHUNKED__:") and len(_parts) >= 4:
-                    _tot = int(_parts[3])
+                if _hdr.startswith("__IMAGE_CHUNKED__:") and _tot > 0:
                     _b64_chunks = []
                     for _off in range(0, _tot, 15000):
                         _ch = await session.exec(f"python3 -c \"print(open('/tmp/_hypereng_img.b64').read()[{_off}:{_off+15000}], end='')\"", timeout_sec=15)

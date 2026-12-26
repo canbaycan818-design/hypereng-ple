@@ -166,6 +166,23 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "scan_drawing_grid",
+            "description": "Split a high-resolution PNG/JPG/PDF engineering drawing (if PDF, specify 1-based page) into an overlapping rows x cols grid and run upscaled OCR across every tile to extract ALL callouts, inlet types, keyed notes, and equipment tags.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Path to .png, .jpg, or .pdf drawing"},
+                    "page": {"type": "integer", "default": 1, "description": "1-based page number if path is .pdf"},
+                    "rows": {"type": "integer", "default": 3},
+                    "cols": {"type": "integer", "default": 3},
+                },
+                "required": ["path"],
+            },
+        },
+    },
 ]
 
 
@@ -557,7 +574,23 @@ class ToolExecutor:
                 "                xz.testzip()\n"
                 "                sheets = [s for s in xz.namelist() if s.startswith('xl/worksheets/sheet') and s.endswith('.xml')]\n"
                 "                tot_rows = sum(xz.read(s).count(b'<row ') + xz.read(s).count(b'<row>') for s in sheets)\n"
-                "                if tot_rows < max(4, len(sheets) * 2):\n"
+                "                import xml.etree.ElementTree as _ET, glob as _glob\n"
+                "                _wb_xml = _ET.fromstring(xz.read('xl/workbook.xml'))\n"
+                "                _out_sheets = [e.attrib.get('name', '') for e in _wb_xml.iter() if e.tag.endswith('sheet')]\n"
+                "                _tpl_mismatch = []\n"
+                "                for _tp in _glob.glob('/filesystem/**/templates/*.xlsx', recursive=True):\n"
+                "                    _tbase = os.path.basename(_tp).lower().replace('_template', '').replace('-template', '').replace('.xlsx', '')\n"
+                "                    _pbase = os.path.basename(p).lower().replace('.xlsx', '')\n"
+                "                    if _tbase and (_tbase in _pbase or _pbase in _tbase):\n"
+                "                        with zipfile.ZipFile(_tp) as tz:\n"
+                "                            _twb = _ET.fromstring(tz.read('xl/workbook.xml'))\n"
+                "                            _tsheets = [e.attrib.get('name', '') for e in _twb.iter() if e.tag.endswith('sheet')]\n"
+                "                            _miss_s = [s for s in _tsheets if s not in _out_sheets]\n"
+                "                            if _miss_s:\n"
+                "                                _tpl_mismatch.append(f'missing template sheets {_miss_s} from {_tp} (found {_out_sheets})')\n"
+                "                if _tpl_mismatch:\n"
+                "                    print(f'FAIL TEMPLATE_MISMATCH {p}: ' + '; '.join(_tpl_mismatch))\n"
+                "                elif tot_rows < max(4, len(sheets) * 2):\n"
                 "                    print(f'FAIL STUB_XLSX {p} ({sz}B): only {tot_rows} rows across {len(sheets)} sheets — populate all rows!')\n"
                 "                else:\n"
                 "                    print(f'PASS XLSX {p} ({sz}B, sheets={len(sheets)}, rows={tot_rows})')\n"
@@ -581,6 +614,46 @@ class ToolExecutor:
                 "            else: print(f'PASS IFC_STEP {p} ({sz}B, lines={txt.count(chr(10))})')\n"
                 "        except Exception as e:\n"
                 "            print(f'FAIL INVALID_IFC {p}: {e}')\n"
+                "    elif p.endswith('.csv'):\n"
+                "        try:\n"
+                "            _lines = [ln for ln in open(p, 'r', errors='replace').read().splitlines() if ln.strip()]\n"
+                "            _txt = '\\n'.join(_lines)\n"
+                "            if len(_lines) < 2:\n"
+                "                print(f'FAIL STUB_CSV {p}: only {len(_lines)} row(s) — include ALL project rows!')\n"
+                "            elif any(tok in _txt for tok in ('TODO', 'TBD', '[INSERT', 'PLACEHOLDER')):\n"
+                "                print(f'FAIL PLACEHOLDER_CSV {p}: contains TODO/TBD/PLACEHOLDER!')\n"
+                "            else:\n"
+                "                print(f'PASS CSV {p} ({sz}B, rows={len(_lines)})')\n"
+                "        except Exception as e:\n"
+                "            print(f'FAIL INVALID_CSV {p}: {e}')\n"
+                "    elif p.endswith('.docx'):\n"
+                "        try:\n"
+                "            import xml.etree.ElementTree as _ET\n"
+                "            with zipfile.ZipFile(p) as dx:\n"
+                "                dx.testzip()\n"
+                "                _dtxt = ''.join(_ET.fromstring(dx.read('word/document.xml')).itertext())\n"
+                "                if len(_dtxt.strip()) < 300:\n"
+                "                    print(f'FAIL STUB_DOCX {p}: only {len(_dtxt.strip())} chars of body text!')\n"
+                "                elif any(tok in _dtxt for tok in ('TODO', 'TBD', '[INSERT', 'PLACEHOLDER')):\n"
+                "                    print(f'FAIL PLACEHOLDER_DOCX {p}: contains TODO/TBD/PLACEHOLDER!')\n"
+                "                else:\n"
+                "                    print(f'PASS DOCX {p} ({sz}B, chars={len(_dtxt.strip())})')\n"
+                "        except Exception as e:\n"
+                "            print(f'FAIL INVALID_DOCX {p}: {e}')\n"
+                "    elif p.endswith('.dxf'):\n"
+                "        _dxf_txt = open(p, 'r', errors='replace').read()\n"
+                "        if sz < 1000 or 'ENTITIES' not in _dxf_txt:\n"
+                "            print(f'FAIL STUB_DXF {p} ({sz}B): missing ENTITIES or <1KB!')\n"
+                "        else:\n"
+                "            print(f'PASS DXF {p} ({sz}B)')\n"
+                "    elif p.endswith('.md'):\n"
+                "        _md_txt = open(p, 'r', errors='replace').read()\n"
+                "        if len(_md_txt.strip()) < 200:\n"
+                "            print(f'FAIL STUB_MD {p}: only {len(_md_txt.strip())} chars!')\n"
+                "        elif any(tok in _md_txt for tok in ('TODO', 'TBD', '[INSERT', 'PLACEHOLDER')):\n"
+                "            print(f'FAIL PLACEHOLDER_MD {p}: contains TODO/TBD/PLACEHOLDER!')\n"
+                "        else:\n"
+                "            print(f'PASS MD {p} ({sz}B, chars={len(_md_txt.strip())})')\n"
                 "    else:\n"
                 "        print(f'PASS FILE {p} ({sz}B)')\n"
             )
@@ -636,6 +709,40 @@ class ToolExecutor:
                 "    else:\n"
                 "        open('/tmp/_hypereng_img.b64', 'w').write(b64)\n"
                 "        print(f'__IMAGE_CHUNKED__:image/png:{lbl}:{len(b64)}')\n"
+            )
+            return await self._dispatch("run_python_calc", {"script": py})
+
+        if name == "scan_drawing_grid":
+            path = str(args.get("path", ""))
+            page_num = max(1, int(args.get("page", 1)))
+            rows = max(1, min(5, int(args.get("rows", 3))))
+            cols = max(1, min(5, int(args.get("cols", 3))))
+            py = (
+                "import io, os\n"
+                f"p = {path!r}\n"
+                "if not os.path.exists(p):\n"
+                "    print(f'ERROR: drawing not found: {p}')\n"
+                "else:\n"
+                "    from PIL import Image\n"
+                "    import pytesseract\n"
+                "    if p.lower().endswith('.pdf'):\n"
+                "        import pymupdf\n"
+                f"        doc = pymupdf.open(p); pg = doc[min(len(doc)-1, {page_num}-1)]\n"
+                "        pix = pg.get_pixmap(dpi=200)\n"
+                "        im = Image.open(io.BytesIO(pix.tobytes('png'))).convert('L')\n"
+                "    else:\n"
+                "        im = Image.open(p).convert('L')\n"
+                "    w, h = im.size\n"
+                f"    R, C = {rows}, {cols}\n"
+                "    print(f'DRAWING {p}: {w}x{h}, grid={R}x{C}')\n"
+                "    for r in range(R):\n"
+                "        for c in range(C):\n"
+                "            x0 = max(0, int((c / C - 0.04) * w)); x1 = min(w, int(((c + 1) / C + 0.04) * w))\n"
+                "            y0 = max(0, int((r / R - 0.04) * h)); y1 = min(h, int(((r + 1) / R + 0.04) * h))\n"
+                "            tile = im.crop((x0, y0, x1, y1))\n"
+                "            if tile.width < 1400: tile = tile.resize((tile.width * 2, tile.height * 2), Image.Resampling.LANCZOS)\n"
+                "            txt = ' | '.join(ln.strip() for ln in pytesseract.image_to_string(tile).splitlines() if ln.strip())\n"
+                "            print(f'[TILE r={r} c={c} x={x0}..{x1} y={y0}..{y1}]: {txt[:1200]}')\n"
             )
             return await self._dispatch("run_python_calc", {"script": py})
 
